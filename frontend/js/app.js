@@ -12,6 +12,8 @@
     activeSession: null,
     sandbox: true,
     streaming: false,
+    uploadingCount: 0,
+    pendingAttachments: [],
     abortController: null,
     quotaEventSource: null,
     renameTargetId: null,
@@ -58,6 +60,10 @@
     chatScroll: document.getElementById("chatScroll"),
     messageList: document.getElementById("messageList"),
     chatForm: document.getElementById("chatForm"),
+    composerBox: document.getElementById("composerBox"),
+    attachmentBar: document.getElementById("attachmentBar"),
+    fileInput: document.getElementById("fileInput"),
+    attachBtn: document.getElementById("attachBtn"),
     promptInput: document.getElementById("promptInput"),
     sendBtn: document.getElementById("sendBtn"),
     stopBtn: document.getElementById("stopBtn"),
@@ -347,7 +353,40 @@
     bubble.className = "msg-bubble";
 
     if (isUser) {
-      bubble.textContent = msg.content;
+      if (msg.attachments && msg.attachments.length) {
+        const attWrap = document.createElement("div");
+        attWrap.className = "msg-attachments";
+        msg.attachments.forEach((a) => {
+          const authUrl = `${a.url}?token=${encodeURIComponent(state.token)}`;
+          if (a.is_image) {
+            const link = document.createElement("a");
+            link.href = authUrl;
+            link.target = "_blank";
+            link.rel = "noopener";
+            link.className = "msg-att-img-link";
+            const img = document.createElement("img");
+            img.src = authUrl;
+            img.alt = a.name || "Lampiran gambar";
+            img.className = "msg-att-img";
+            link.append(img);
+            attWrap.append(link);
+          } else {
+            const link = document.createElement("a");
+            link.href = authUrl;
+            link.target = "_blank";
+            link.rel = "noopener";
+            link.className = "msg-att-file";
+            link.textContent = `${a.name} (${a.size_label || ""})`;
+            attWrap.append(link);
+          }
+        });
+        bubble.append(attWrap);
+      }
+      if (msg.content) {
+        const txt = document.createElement("div");
+        txt.textContent = msg.content;
+        bubble.append(txt);
+      }
     } else {
       const traceDetails = document.createElement("details");
       traceDetails.className = "msg-trace";
@@ -573,17 +612,118 @@
     }
   }
 
+  const MAX_FILE_BYTES = 100 * 1024 * 1024;
+
+  function renderAttachmentBar() {
+    el.attachmentBar.innerHTML = "";
+    el.attachmentBar.hidden = state.pendingAttachments.length === 0;
+    state.pendingAttachments.forEach((att, idx) => {
+      const chip = document.createElement("div");
+      chip.className = "att-chip";
+
+      if (att.uploading) {
+        const sp = document.createElement("span");
+        sp.className = "spinner spinner-sm";
+        chip.append(sp);
+      } else if (att.is_image && att.url) {
+        const img = document.createElement("img");
+        img.className = "att-thumb";
+        img.src = `${att.url}?token=${encodeURIComponent(state.token)}`;
+        img.alt = att.name;
+        chip.append(img);
+      }
+
+      const meta = document.createElement("div");
+      meta.className = "att-meta";
+      const nm = document.createElement("span");
+      nm.className = "att-name";
+      nm.textContent = att.name;
+      const sz = document.createElement("span");
+      sz.className = "att-size";
+      sz.textContent = att.uploading ? "Mengunggah..." : (att.size_label || "");
+      meta.append(nm, sz);
+      chip.append(meta);
+
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button";
+      rmBtn.className = "att-remove-btn";
+      rmBtn.setAttribute("aria-label", `Hapus ${att.name}`);
+      rmBtn.textContent = "×";
+      rmBtn.addEventListener("click", () => {
+        state.pendingAttachments.splice(idx, 1);
+        renderAttachmentBar();
+      });
+      chip.append(rmBtn);
+      el.attachmentBar.append(chip);
+    });
+  }
+
+  async function uploadSingleFile(file) {
+    if (!file) return;
+    if (file.size > MAX_FILE_BYTES) {
+      showToast(`File "${file.name}" melebihi batas maksimal 100 MB.`);
+      return;
+    }
+    const placeholder = {
+      name: file.name || "clipboard-image.png",
+      uploading: true,
+    };
+    state.pendingAttachments.push(placeholder);
+    state.uploadingCount += 1;
+    renderAttachmentBar();
+
+    try {
+      const fd = new FormData();
+      fd.append("file", file, file.name || `clipboard-${Date.now()}.png`);
+      const res = await fetch("/api/uploads", {
+        method: "POST",
+        headers: authHeaders(),
+        body: fd,
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        throw new Error("Silakan login kembali.");
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `Gagal upload (HTTP ${res.status})`);
+      const idx = state.pendingAttachments.indexOf(placeholder);
+      if (idx !== -1) {
+        state.pendingAttachments[idx] = data.file;
+      }
+    } catch (err) {
+      const idx = state.pendingAttachments.indexOf(placeholder);
+      if (idx !== -1) state.pendingAttachments.splice(idx, 1);
+      showToast(err.message);
+    } finally {
+      state.uploadingCount = Math.max(0, state.uploadingCount - 1);
+      renderAttachmentBar();
+    }
+  }
+
   async function sendPrompt(promptText) {
-    if (state.streaming || !promptText.trim()) return;
-    const prompt = promptText.trim();
+    const prompt = (promptText || "").trim();
+    const readyAttachments = state.pendingAttachments.filter((a) => !a.uploading && a.stored_name);
+    if (state.streaming) return;
+    if (state.uploadingCount > 0) {
+      showToast("Tunggu file selesai diunggah terlebih dahulu.");
+      return;
+    }
+    if (!prompt && readyAttachments.length === 0) return;
+
     el.promptInput.value = "";
     autoResizeTextarea();
+    state.pendingAttachments = [];
+    renderAttachmentBar();
 
     state.streaming = true;
     el.sendBtn.disabled = true;
     el.stopBtn.hidden = false;
 
-    const userNode = createMessageNode({ role: "user", content: prompt });
+    const userNode = createMessageNode({
+      role: "user",
+      content: prompt,
+      attachments: readyAttachments,
+    });
     const assistantNode = createMessageNode({ role: "assistant", content: "" });
     const mdTarget = assistantNode.querySelector(".msg-markdown");
     const traceDetails = assistantNode.querySelector(".msg-trace");
@@ -614,6 +754,7 @@
           model: el.modelSelect.value,
           effort: el.effortSelect.value,
           sandbox: state.sandbox,
+          attachments: readyAttachments,
         }),
         signal: state.abortController.signal,
       });
@@ -1136,6 +1277,58 @@
       showToast("Percakapan diekspor ke Markdown.");
     } catch (err) {
       showToast(err.message);
+    }
+  });
+
+  el.attachBtn.addEventListener("click", () => {
+    el.fileInput.click();
+  });
+
+  el.fileInput.addEventListener("change", async () => {
+    const files = Array.from(el.fileInput.files || []);
+    el.fileInput.value = "";
+    for (const f of files) {
+      await uploadSingleFile(f);
+    }
+  });
+
+  // Paste image directly from clipboard (Ctrl+V)
+  el.promptInput.addEventListener("paste", async (e) => {
+    const items = e.clipboardData && e.clipboardData.items ? Array.from(e.clipboardData.items) : [];
+    const imageFiles = [];
+    for (const item of items) {
+      if (item.kind === "file" && item.type.startsWith("image/")) {
+        const blob = item.getAsFile();
+        if (blob) {
+          const ext = (item.type.split("/")[1] || "png").replace("jpeg", "jpg");
+          const named = new File([blob], `clipboard-${Date.now()}.${ext}`, { type: item.type });
+          imageFiles.push(named);
+        }
+      }
+    }
+    if (imageFiles.length > 0) {
+      e.preventDefault();
+      for (const f of imageFiles) {
+        await uploadSingleFile(f);
+      }
+      showToast(`${imageFiles.length} gambar dari clipboard dilampirkan.`);
+    }
+  });
+
+  // Drag & drop files onto composer box
+  el.composerBox.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    el.composerBox.classList.add("is-dragover");
+  });
+  el.composerBox.addEventListener("dragleave", () => {
+    el.composerBox.classList.remove("is-dragover");
+  });
+  el.composerBox.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    el.composerBox.classList.remove("is-dragover");
+    const files = Array.from(e.dataTransfer?.files || []);
+    for (const f of files) {
+      await uploadSingleFile(f);
     }
   });
 

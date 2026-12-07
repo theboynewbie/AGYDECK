@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import psutil
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -107,10 +107,11 @@ class SessionUpdate(BaseModel):
 
 class ChatStreamRequest(BaseModel):
     session_id: str | None = None
-    prompt: str = Field(..., min_length=1, max_length=60000)
+    prompt: str = Field(default="", max_length=60000)
     model: str = ""
     effort: str = ""
     sandbox: bool | None = None
+    attachments: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SettingsUpdate(BaseModel):
@@ -384,6 +385,115 @@ async def export_session(
     )
 
 
+# --- File Uploads (up to 100 MB, chunked to disk) ---
+MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB
+UPLOAD_CHUNK_BYTES = 1024 * 1024      # 1 MB
+
+
+def _get_uploads_root() -> Path:
+    settings = db.get_settings()
+    ws = Path(str(settings.get("workspace") or config.workspace)).resolve()
+    root = ws / "uploads"
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _safe_filename(raw: str) -> str:
+    base = Path(raw or "file").name
+    cleaned = "".join(c if c.isalnum() or c in "._-" else "_" for c in base).strip("._")
+    return cleaned[:100] or "upload.bin"
+
+
+def _format_size(num_bytes: int) -> str:
+    if num_bytes < 1024:
+        return f"{num_bytes} B"
+    if num_bytes < 1024 * 1024:
+        return f"{num_bytes / 1024:.1f} KB"
+    return f"{num_bytes / (1024 * 1024):.2f} MB"
+
+
+@app.post("/api/uploads")
+async def upload_file(
+    file: UploadFile = File(...),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    user_dir = _get_uploads_root() / user["id"]
+    user_dir.mkdir(parents=True, exist_ok=True)
+
+    original_name = Path(file.filename or "file").name
+    stored_name = f"{secrets.token_hex(8)}_{_safe_filename(original_name)}"
+    dest = user_dir / stored_name
+
+    total = 0
+    try:
+        with dest.open("wb") as out_f:
+            while True:
+                chunk = await file.read(UPLOAD_CHUNK_BYTES)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_UPLOAD_BYTES:
+                    out_f.close()
+                    dest.unlink(missing_ok=True)
+                    raise HTTPException(
+                        status_code=413,
+                        detail="Ukuran file melebihi batas maksimal 100 MB.",
+                    )
+                out_f.write(chunk)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=f"Gagal menyimpan file: {exc}")
+    finally:
+        await file.close()
+
+    ctype = (file.content_type or "application/octet-stream").lower()
+    is_image = ctype.startswith("image/") or dest.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
+
+    return {
+        "file": {
+            "stored_name": stored_name,
+            "name": original_name,
+            "size": total,
+            "size_label": _format_size(total),
+            "content_type": ctype,
+            "is_image": is_image,
+            "url": f"/api/uploads/{user['id']}/{stored_name}",
+        }
+    }
+
+
+@app.get("/api/uploads/{owner_id}/{stored_name}")
+async def serve_upload(
+    owner_id: str,
+    stored_name: str,
+    token: str = Query(default=""),
+    authorization: str | None = Header(default=None),
+) -> FileResponse:
+    raw_token = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        raw_token = authorization.split(" ", 1)[1].strip()
+    elif token.strip():
+        raw_token = token.strip()
+
+    payload = decode_session_token(raw_token, db.get_jwt_secret()) if raw_token else None
+    if not payload or not payload.get("sub"):
+        raise HTTPException(status_code=401, detail="Unauthorized.")
+    user = db.get_user_by_id(str(payload["sub"]))
+    if not user or not user.get("is_active", True):
+        raise HTTPException(status_code=401, detail="Unauthorized.")
+    if user["id"] != owner_id and user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Forbidden.")
+
+    safe_stored = Path(stored_name).name
+    target = (_get_uploads_root() / owner_id / safe_stored).resolve()
+    user_root = (_get_uploads_root() / owner_id).resolve()
+    if not str(target).startswith(str(user_root)) or not target.is_file():
+        raise HTTPException(status_code=404, detail="File tidak ditemukan.")
+    return FileResponse(str(target))
+
+
 # --- Chat streaming endpoint (all authenticated users) ---
 def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
@@ -396,15 +506,38 @@ async def chat_stream(
 ) -> StreamingResponse:
     settings = db.get_settings()
     prompt = body.prompt.strip()
-    if not prompt:
-        raise HTTPException(status_code=400, detail="Prompt tidak boleh kosong.")
+    valid_attachments: list[dict[str, Any]] = []
+    if body.attachments:
+        user_upload_dir = (_get_uploads_root() / user["id"]).resolve()
+        for att in body.attachments[:10]:
+            stored = Path(str(att.get("stored_name") or "")).name
+            if not stored:
+                continue
+            fpath = (user_upload_dir / stored).resolve()
+            if str(fpath).startswith(str(user_upload_dir)) and fpath.is_file():
+                valid_attachments.append(
+                    {
+                        "stored_name": stored,
+                        "name": str(att.get("name") or stored),
+                        "size": int(att.get("size") or fpath.stat().st_size),
+                        "size_label": str(att.get("size_label") or _format_size(fpath.stat().st_size)),
+                        "content_type": str(att.get("content_type") or "application/octet-stream"),
+                        "is_image": bool(att.get("is_image")),
+                        "url": f"/api/uploads/{user['id']}/{stored}",
+                        "_abs_path": str(fpath),
+                    }
+                )
 
+    if not prompt and not valid_attachments:
+        raise HTTPException(status_code=400, detail="Tulis prompt atau lampirkan minimal 1 file.")
+
+    display_prompt = prompt or f"[Mengirim {len(valid_attachments)} file lampiran]"
     if body.session_id:
         session = db.get_session(body.session_id, user_id=user["id"])
         if not session:
             raise HTTPException(status_code=404, detail="Session not found.")
     else:
-        auto_title = prompt.splitlines()[0][:54].strip() or "New Session"
+        auto_title = display_prompt.splitlines()[0][:54].strip() or "New Session"
         session = db.create_session(
             user_id=user["id"],
             title=auto_title,
@@ -414,7 +547,7 @@ async def chat_stream(
 
     session_id = session["id"]
     if session["title"] == "New Session":
-        auto_title = prompt.splitlines()[0][:54].strip()
+        auto_title = display_prompt.splitlines()[0][:54].strip()
         if auto_title:
             session = db.update_session(session_id, user_id=user["id"], title=auto_title) or session
 
@@ -436,7 +569,25 @@ async def chat_stream(
     timeout_seconds = int(settings.get("timeout_seconds") or 300)
     workspace = Path(str(settings.get("workspace") or config.workspace)).resolve()
 
-    user_msg = db.add_message(session_id=session_id, role="user", content=prompt)
+    public_attachments = [{k: v for k, v in a.items() if not k.startswith("_")} for a in valid_attachments]
+    user_msg = db.add_message(
+        session_id=session_id,
+        role="user",
+        content=prompt,
+        attachments=public_attachments,
+    )
+
+    # Build final engine prompt with attached file paths in workspace
+    engine_prompt = prompt
+    if valid_attachments:
+        att_lines = [
+            "[Pengguna melampirkan file berikut di dalam workspace. Baca/inspeksi file tersebut menggunakan tool file reader Anda sebelum menjawab:]"
+        ]
+        for a in valid_attachments:
+            att_lines.append(f"- {a['_abs_path']} (nama: {a['name']}, ukuran: {a['size_label']}, tipe: {a['content_type']})")
+        att_block = "\n".join(att_lines)
+        engine_prompt = f"{att_block}\n\n{prompt}" if prompt else f"{att_block}\n\nTolong analisis file/gambar terlampir."
+
     cmd_lower = prompt.lower().strip()
 
     async def event_generator():
@@ -511,7 +662,7 @@ async def chat_stream(
         async with lock:
             async for ev in runner.stream_prompt(
                 session_id=session_id,
-                prompt=prompt,
+                prompt=engine_prompt,
                 agy_conversation_id=session.get("agy_conversation_id"),
                 model=engine_model,
                 effort=engine_effort,

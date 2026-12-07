@@ -116,6 +116,8 @@ class Database:
             msg_cols = {row["name"] for row in conn.execute("PRAGMA table_info(messages)").fetchall()}
             if "model_alias" not in msg_cols:
                 conn.execute("ALTER TABLE messages ADD COLUMN model_alias TEXT DEFAULT ''")
+            if "attachments_json" not in msg_cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN attachments_json TEXT DEFAULT '[]'")
 
     def _slugify_username(self, raw: str) -> str:
         cleaned = "".join(c if c.isalnum() or c in "._-" else "" for c in raw.strip().lower())
@@ -545,7 +547,12 @@ class Database:
                 item["usage"] = json.loads(item.get("usage_json") or "{}")
             except json.JSONDecodeError:
                 item["usage"] = {}
+            try:
+                item["attachments"] = json.loads(item.get("attachments_json") or "[]")
+            except json.JSONDecodeError:
+                item["attachments"] = []
             item.pop("usage_json", None)
+            item.pop("attachments_json", None)
             result.append(item)
         return result
 
@@ -560,6 +567,7 @@ class Database:
         duration_seconds: float = 0.0,
         status: str = "SUCCESS",
         model_alias: str = "",
+        attachments: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         msg_id = str(uuid.uuid4())
         now = _utc_now()
@@ -568,9 +576,9 @@ class Database:
                 """
                 INSERT INTO messages (
                     id, session_id, role, content, thoughts, tool_events,
-                    usage_json, duration_seconds, status, created_at, model_alias
+                    usage_json, duration_seconds, status, created_at, model_alias, attachments_json
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     msg_id,
@@ -584,6 +592,7 @@ class Database:
                     status,
                     now,
                     model_alias,
+                    json.dumps(attachments or []),
                 ),
             )
             conn.execute(
@@ -602,6 +611,7 @@ class Database:
             "status": status,
             "created_at": now,
             "model_alias": model_alias,
+            "attachments": attachments or [],
         }
 
     def get_per_model_usage(self) -> dict[str, dict[str, Any]]:
