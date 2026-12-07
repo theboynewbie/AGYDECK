@@ -283,7 +283,38 @@ class AgyRunner:
         if not isinstance(obj, dict):
             return {"type": "token", "text": str(obj)}
 
-        ev_type = str(obj.get("type") or obj.get("event") or "").lower()
+        ev_type = str(obj.get("event") or obj.get("type") or "").lower()
+
+        # agy v1.5+ stream-json: {"event": "result", "result": {...}}
+        if ev_type == "result" and isinstance(obj.get("result"), dict):
+            res = obj["result"]
+            return {
+                "type": "result",
+                "conversation_id": res.get("conversation_id") or obj.get("conversation_id"),
+                "status": res.get("status", "SUCCESS"),
+                "response": res.get("response", ""),
+                "error": res.get("error", ""),
+                "usage": res.get("usage") or {},
+            }
+
+        # agy v1.5+ stream-json: {"event": "step_update", "step_update": {...}}
+        if ev_type == "step_update" and isinstance(obj.get("step_update"), dict):
+            su = obj["step_update"]
+            step_type = str(su.get("step_type") or "").lower()
+            if su.get("text_delta"):
+                return {"type": "token", "text": str(su["text_delta"])}
+            thought_delta = su.get("thought_delta") or su.get("thinking_delta") or su.get("thinking")
+            if thought_delta:
+                return {"type": "thought", "text": str(thought_delta)}
+            if step_type and step_type not in {"user_input", "agent_response"}:
+                detail = su.get("command") or su.get("path") or su.get("summary") or ""
+                return {
+                    "type": "tool",
+                    "name": step_type,
+                    "status": str(su.get("state") or "ACTIVE"),
+                    "detail": str(detail)[:240],
+                }
+            return {"type": "noop"}
 
         if "status" in obj and ("response" in obj or "error" in obj or "usage" in obj):
             return {
