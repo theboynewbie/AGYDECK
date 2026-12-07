@@ -6,7 +6,7 @@ from typing import Any
 _CATALOG: list[dict[str, Any]] = [
     {
         "id": "swift",
-        "name": "OSIRIS Swift",
+        "name": "Swift",
         "short": "Swift",
         "tagline": "Cepat & ringan untuk tugas harian",
         "default_effort": "medium",
@@ -19,7 +19,7 @@ _CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "fox",
-        "name": "OSIRIS Fox",
+        "name": "Fox",
         "short": "Fox",
         "tagline": "Lincah & seimbang untuk coding umum",
         "default_effort": "medium",
@@ -31,7 +31,7 @@ _CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "falcon",
-        "name": "OSIRIS Falcon",
+        "name": "Falcon",
         "short": "Falcon",
         "tagline": "Tajam & flagship reasoning",
         "default_effort": "medium",
@@ -44,7 +44,7 @@ _CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "wolf",
-        "name": "OSIRIS Wolf",
+        "name": "Wolf",
         "short": "Wolf",
         "tagline": "Orkestrasi tugas multi-langkah",
         "default_effort": "medium",
@@ -56,7 +56,7 @@ _CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "panther",
-        "name": "OSIRIS Panther",
+        "name": "Panther",
         "short": "Panther",
         "tagline": "Presisi tinggi untuk coding & teks",
         "default_effort": "medium",
@@ -68,7 +68,7 @@ _CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "orca",
-        "name": "OSIRIS Orca",
+        "name": "Orca",
         "short": "Orca",
         "tagline": "Kelas berat untuk arsitektur kompleks",
         "default_effort": "medium",
@@ -123,14 +123,14 @@ def resolve_engine_model(model_id: str | None, effort: str | None) -> tuple[str,
 
 
 _MASK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\bGemini\s+Models\b", re.IGNORECASE), "OSIRIS Core (Swift, Fox, Falcon, Wolf)"),
-    (re.compile(r"\bClaude\s+and\s+GPT\s+models\b", re.IGNORECASE), "OSIRIS Pro (Panther, Orca)"),
-    (re.compile(r"\bgemini-4-hydrogen(?:-[a-z]+)?\b|\bGemini\s+4\s+Hydrogen\b", re.IGNORECASE), "OSIRIS Swift"),
-    (re.compile(r"\bgemini-4-carbon(?:-[a-z]+)?\b|\bGemini\s+4\s+Carbon\b", re.IGNORECASE), "OSIRIS Fox"),
-    (re.compile(r"\bgemini-4-neon(?:-[a-z]+)?\b|\bGemini\s+4\s+Neon\b", re.IGNORECASE), "OSIRIS Falcon"),
-    (re.compile(r"\bgemini-pro-orchestrator(?:-[a-z]+)?\b", re.IGNORECASE), "OSIRIS Wolf"),
-    (re.compile(r"\bclaude-sonnet-5-5(?:-[a-z]+)?\b|\bClaude\s+Sonnet\s+5\.5\b", re.IGNORECASE), "OSIRIS Panther"),
-    (re.compile(r"\bclaude-opus-5-5(?:-[a-z]+)?\b|\bClaude\s+Opus\s+5\.5\b", re.IGNORECASE), "OSIRIS Orca"),
+    (re.compile(r"\bGemini\s+Models\b", re.IGNORECASE), "Core Pool (Swift, Fox, Falcon, Wolf)"),
+    (re.compile(r"\bClaude\s+and\s+GPT\s+models\b", re.IGNORECASE), "Pro Pool (Panther, Orca)"),
+    (re.compile(r"\bgemini-4-hydrogen(?:-[a-z]+)?\b|\bGemini\s+4\s+Hydrogen\b", re.IGNORECASE), "Swift"),
+    (re.compile(r"\bgemini-4-carbon(?:-[a-z]+)?\b|\bGemini\s+4\s+Carbon\b", re.IGNORECASE), "Fox"),
+    (re.compile(r"\bgemini-4-neon(?:-[a-z]+)?\b|\bGemini\s+4\s+Neon\b", re.IGNORECASE), "Falcon"),
+    (re.compile(r"\bgemini-pro-orchestrator(?:-[a-z]+)?\b", re.IGNORECASE), "Wolf"),
+    (re.compile(r"\bclaude-sonnet-5-5(?:-[a-z]+)?\b|\bClaude\s+Sonnet\s+5\.5\b", re.IGNORECASE), "Panther"),
+    (re.compile(r"\bclaude-opus-5-5(?:-[a-z]+)?\b|\bClaude\s+Opus\s+5\.5\b", re.IGNORECASE), "Orca"),
     (re.compile(r"\b1970-01-01T00:00:00Z\b"), "-"),
 ]
 
