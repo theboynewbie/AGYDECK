@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import psutil
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -28,6 +28,7 @@ app = FastAPI(title="OSIRIS", version="1.2.0")
 async def _warmup_quota_cache() -> None:
     async def _bg():
         try:
+            cleanup_old_uploads(max_age_days=7)
             await runner.fetch_quota(force=True)
         except Exception:
             pass
@@ -35,6 +36,48 @@ async def _warmup_quota_cache() -> None:
 
 # In-memory short-lived OAuth state store (state -> expiry_timestamp)
 _OAUTH_STATES: dict[str, float] = {}
+
+# In-memory sliding-window rate limiter for auth endpoints (key -> [timestamps])
+_AUTH_RATE_BUCKETS: dict[str, list[float]] = {}
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for") or ""
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _check_auth_rate_limit(request: Request, action: str, max_attempts: int = 10, window_seconds: int = 60) -> None:
+    ip = _client_ip(request)
+    key = f"{action}:{ip}"
+    now = time.time()
+    cutoff = now - window_seconds
+    attempts = [ts for ts in _AUTH_RATE_BUCKETS.get(key, []) if ts > cutoff]
+    if len(attempts) >= max_attempts:
+        _AUTH_RATE_BUCKETS[key] = attempts
+        raise HTTPException(
+            status_code=429,
+            detail="Terlalu banyak percobaan. Silakan tunggu 1 menit sebelum mencoba lagi.",
+        )
+    attempts.append(now)
+    _AUTH_RATE_BUCKETS[key] = attempts
+
+
+def cleanup_old_uploads(max_age_days: int = 7) -> int:
+    root = _get_uploads_root()
+    cutoff = time.time() - (max_age_days * 86400)
+    removed = 0
+    for fpath in root.rglob("*"):
+        if not fpath.is_file():
+            continue
+        try:
+            if fpath.stat().st_mtime < cutoff:
+                fpath.unlink()
+                removed += 1
+        except OSError:
+            pass
+    return removed
 
 
 def _issue_token(user: dict[str, Any]) -> str:
@@ -130,6 +173,7 @@ class SettingsUpdate(BaseModel):
     default_effort: str | None = None
     sandbox: bool | None = None
     timeout_seconds: int | None = Field(default=None, ge=0, le=3600)
+    daily_user_limit: int | None = Field(default=None, ge=0, le=10000)
     workspace: str | None = None
 
 
@@ -142,7 +186,8 @@ async def auth_config() -> dict[str, Any]:
 
 
 @app.post("/api/auth/register")
-async def auth_register(body: RegisterRequest) -> dict[str, Any]:
+async def auth_register(body: RegisterRequest, request: Request) -> dict[str, Any]:
+    _check_auth_rate_limit(request, "register", max_attempts=8, window_seconds=60)
     email = body.email.strip().lower()
     if "@" not in email or "." not in email.split("@")[-1]:
         raise HTTPException(status_code=400, detail="Format email tidak valid.")
@@ -163,7 +208,8 @@ async def auth_register(body: RegisterRequest) -> dict[str, Any]:
 
 
 @app.post("/api/auth/login")
-async def auth_login(body: LoginRequest) -> dict[str, Any]:
+async def auth_login(body: LoginRequest, request: Request) -> dict[str, Any]:
+    _check_auth_rate_limit(request, "login", max_attempts=10, window_seconds=60)
     ident = (body.identifier or body.email).strip()
     if not ident:
         raise HTTPException(status_code=400, detail="Masukkan email atau username.")
@@ -576,9 +622,21 @@ async def chat_stream(
     else:
         sandbox = True
         skip_permissions = False
+        daily_limit = int(settings.get("daily_user_limit") or 0)
+        if daily_limit > 0 and db.count_user_prompts_today(user["id"]) >= daily_limit:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Batas harian ({daily_limit} pesan/hari) untuk akun User telah tercapai.",
+            )
 
     timeout_seconds = int(settings.get("timeout_seconds") or 300)
-    workspace = Path(str(settings.get("workspace") or config.workspace)).resolve()
+    base_workspace = Path(str(settings.get("workspace") or config.workspace)).resolve()
+    if is_admin:
+        workspace = base_workspace
+    else:
+        # Isolate standard users into their own dedicated directory
+        workspace = (base_workspace / "users" / user["id"]).resolve()
+    workspace.mkdir(parents=True, exist_ok=True)
 
     public_attachments = [{k: v for k, v in a.items() if not k.startswith("_")} for a in valid_attachments]
     user_msg = db.add_message(
@@ -812,6 +870,12 @@ async def system_healthcheck(_admin: dict[str, Any] = Depends(require_admin)) ->
     ws = Path(str(settings["workspace"])).resolve()
     ws.mkdir(parents=True, exist_ok=True)
     return await runner.run_healthcheck(ws)
+
+
+@app.post("/api/system/cleanup-uploads")
+async def system_cleanup_uploads(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    removed = cleanup_old_uploads(max_age_days=7)
+    return {"ok": True, "removed_files": removed}
 
 
 async def _build_quota_snapshot(force: bool = False) -> dict[str, Any]:

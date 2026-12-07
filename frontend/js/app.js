@@ -85,6 +85,7 @@
     setEffort: document.getElementById("setEffort"),
     setWorkspace: document.getElementById("setWorkspace"),
     setTimeout: document.getElementById("setTimeout"),
+    setDailyLimit: document.getElementById("setDailyLimit"),
     setSandbox: document.getElementById("setSandbox"),
     settingsFeedback: document.getElementById("settingsFeedback"),
 
@@ -1220,6 +1221,7 @@
       populateEffortSelect(el.setEffort, defModel, defEffort);
       el.setWorkspace.value = settings.workspace || "";
       el.setTimeout.value = settings.timeout_seconds ?? 300;
+      if (el.setDailyLimit) el.setDailyLimit.value = settings.daily_user_limit ?? 50;
       el.setSandbox.checked = Boolean(settings.sandbox);
       updateSandboxUI(Boolean(settings.sandbox));
       if (!state.activeSessionId) {
@@ -1551,6 +1553,7 @@
           default_effort: el.setEffort.value,
           workspace: el.setWorkspace.value.trim(),
           timeout_seconds: Number(el.setTimeout.value || 0),
+          daily_user_limit: el.setDailyLimit ? Number(el.setDailyLimit.value || 0) : 50,
           sandbox: el.setSandbox.checked,
         }),
       });

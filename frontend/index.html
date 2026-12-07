@@ -10,11 +10,11 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/css/styles.css?v=19" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=20" />
   <script src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js" defer></script>
-  <script src="/static/js/app.js?v=19" defer></script>
+  <script src="/static/js/app.js?v=20" defer></script>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -465,6 +465,12 @@
               <label for="setTimeout">Batas Waktu per Prompt (detik)</label>
               <input id="setTimeout" type="number" min="0" max="3600" class="text-input" />
               <small>Isi 0 jika tanpa batas waktu (default 300 detik).</small>
+            </div>
+
+            <div class="field">
+              <label for="setDailyLimit">Batas Pesan Harian per User</label>
+              <input id="setDailyLimit" type="number" min="0" max="10000" class="text-input" />
+              <small>Berlaku untuk akun User biasa (Admin tidak dibatasi). Isi 0 untuk tanpa batas.</small>
             </div>
 
             <label class="checkbox-row" for="setSandbox">

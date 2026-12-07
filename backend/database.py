@@ -392,6 +392,7 @@ class Database:
             "default_effort": "medium",
             "sandbox": config.sandbox,
             "timeout_seconds": config.timeout_seconds,
+            "daily_user_limit": 50,
             "workspace": str(config.workspace),
         }
         with self._conn() as conn:
@@ -404,7 +405,7 @@ class Database:
         return defaults
 
     def update_settings(self, updates: dict[str, Any]) -> dict[str, Any]:
-        allowed = {"default_model", "default_effort", "sandbox", "timeout_seconds", "workspace"}
+        allowed = {"default_model", "default_effort", "sandbox", "timeout_seconds", "daily_user_limit", "workspace"}
         with self._conn() as conn:
             for key, value in updates.items():
                 if key not in allowed:
@@ -657,6 +658,20 @@ class Database:
             if ts and (not entry["last_used_at"] or ts > entry["last_used_at"]):
                 entry["last_used_at"] = ts
         return stats
+
+    def count_user_prompts_today(self, user_id: str) -> int:
+        today_prefix = datetime.now(timezone.utc).date().isoformat()
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*)
+                FROM messages m
+                JOIN sessions s ON s.id = m.session_id
+                WHERE s.user_id = ? AND m.role = 'user' AND m.created_at LIKE ?
+                """,
+                (user_id, f"{today_prefix}%"),
+            ).fetchone()
+        return int(row[0]) if row else 0
 
     # --- Real usage summary ---
     def get_usage_stats(self) -> dict[str, Any]:
