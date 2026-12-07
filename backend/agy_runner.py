@@ -41,7 +41,7 @@ class AgyRunner:
                 "pools": [
                     {
                         "id": "core",
-                        "label": "AgyDeck Core Pool",
+                        "label": "OSIRIS Core Pool",
                         "models": ["swift", "fox", "falcon", "wolf"],
                         "five_hour_remaining": 100,
                         "five_hour_reset": None,
@@ -50,7 +50,7 @@ class AgyRunner:
                     },
                     {
                         "id": "pro",
-                        "label": "AgyDeck Pro Pool",
+                        "label": "OSIRIS Pro Pool",
                         "models": ["panther", "orca"],
                         "five_hour_remaining": 100,
                         "five_hour_reset": None,
@@ -205,7 +205,7 @@ class AgyRunner:
             return {
                 "ok": False,
                 "mode": "engine",
-                "message": f"AgyDeck engine binary '{config.agy_bin}' was not found in PATH.",
+                "message": f"OSIRIS engine binary '{config.agy_bin}' was not found in PATH.",
             }
         started = time.perf_counter()
         try:
@@ -237,7 +237,7 @@ class AgyRunner:
                 "ok": payload.get("status", "SUCCESS") == "SUCCESS",
                 "mode": "engine",
                 "duration_seconds": elapsed,
-                "message": (payload.get("response") or "Connected to AgyDeck Engine.").strip(),
+                "message": (payload.get("response") or "Connected to OSIRIS Engine.").strip(),
             }
         except Exception as exc:
             return {
@@ -267,8 +267,8 @@ class AgyRunner:
             yield {
                 "type": "error",
                 "error": (
-                    f"AgyDeck engine ('{config.agy_bin}') tidak ditemukan di PATH server. "
-                    "Pastikan AgyDeck engine sudah terpasang atau aktifkan AGYDECK_DEMO_MODE=true untuk pengujian UI."
+                    f"OSIRIS engine ('{config.agy_bin}') tidak ditemukan di PATH server. "
+                    "Pastikan OSIRIS engine sudah terpasang atau aktifkan AGYDECK_DEMO_MODE=true untuk pengujian UI."
                 ),
             }
             return
@@ -373,7 +373,7 @@ class AgyRunner:
             if final_status == "ERROR" and not collected_text:
                 yield {
                     "type": "error",
-                    "error": final_error or "AgyDeck engine returned an error.",
+                    "error": final_error or "OSIRIS engine returned an error.",
                     "status": final_status,
                     "duration_seconds": elapsed,
                 }
@@ -477,15 +477,15 @@ class AgyRunner:
         conv_id = agy_conversation_id or f"demo-{int(time.time())}"
         yield {
             "type": "thought",
-            "text": "Demo mode aktif: mensimulasikan streaming respons dari model AgyDeck.\n",
+            "text": "Demo mode aktif: mensimulasikan streaming respons dari model OSIRIS.\n",
         }
         await asyncio.sleep(0.25)
 
         reply = (
-            f"**AgyDeck Demo Mode** menerima prompt Anda:\n\n"
+            f"**OSIRIS Demo Mode** menerima prompt Anda:\n\n"
             f"> {prompt}\n\n"
-            "Saat dijalankan di server dengan AgyDeck Engine aktif, "
-            "respons ini akan berasal langsung dari **model AgyDeck** secara real-time."
+            "Saat dijalankan di server dengan OSIRIS Engine aktif, "
+            "respons ini akan berasal langsung dari **model OSIRIS** secara real-time."
         )
         words = reply.split(" ")
         for idx, word in enumerate(words):
@@ -497,7 +497,7 @@ class AgyRunner:
         yield {
             "type": "done",
             "content": reply,
-            "thoughts": "Demo mode aktif: mensimulasikan streaming respons dari model AgyDeck.\n",
+            "thoughts": "Demo mode aktif: mensimulasikan streaming respons dari model OSIRIS.\n",
             "tool_events": [],
             "conversation_id": conv_id,
             "usage": {

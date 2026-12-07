@@ -3,18 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AgyDeck - AI Command Dashboard</title>
+  <title>OSIRIS - AI Command Dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/css/styles.css?v=9" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=10" />
   <script src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js" defer></script>
-  <script src="/static/js/app.js?v=9" defer></script>
+  <script src="/static/js/app.js?v=10" defer></script>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -25,10 +25,10 @@
     <aside id="sidebar" class="sidebar" aria-label="Navigasi Utama">
       <div class="sidebar-top">
         <div class="brand">
-          <div class="brand-mark" aria-hidden="true">A</div>
+          <div class="brand-mark" aria-hidden="true">O</div>
           <div class="brand-text">
-            <span class="brand-name">AgyDeck</span>
-            <span class="brand-sub">Server Console</span>
+            <span class="brand-name">OSIRIS</span>
+            <span class="brand-sub">AI Command Console</span>
           </div>
         </div>
         <button
@@ -127,7 +127,7 @@
             <span id="userRoleBadge" class="role-badge nav-label">user</span>
           </button>
           <div class="footer-actions">
-            <div id="cliStatusPill" class="cli-status admin-only" title="Status engine AgyDeck" hidden>
+            <div id="cliStatusPill" class="cli-status admin-only" title="Status engine OSIRIS" hidden>
               <span class="status-dot" aria-hidden="true"></span>
               <span id="cliStatusText" class="nav-label">Memeriksa...</span>
             </div>
@@ -191,7 +191,7 @@
           </button>
           <div class="topbar-title-wrap">
             <h1 id="pageTitle" class="page-title">Chat Console</h1>
-            <span id="pageSubtitle" class="page-subtitle">AgyDeck AI Streaming Interface</span>
+            <span id="pageSubtitle" class="page-subtitle">OSIRIS AI Streaming Interface</span>
           </div>
         </div>
 
@@ -231,18 +231,18 @@
 
         <form id="chatForm" class="composer-wrap">
           <div class="composer-box">
-            <label for="promptInput" class="sr-only">Tulis pesan untuk AgyDeck</label>
+            <label for="promptInput" class="sr-only">Tulis pesan untuk OSIRIS</label>
             <textarea
               id="promptInput"
               class="composer-input"
               rows="1"
-              placeholder="Tulis prompt untuk AgyDeck... (Enter kirim, Shift+Enter baris baru)"
+              placeholder="Tulis prompt untuk OSIRIS... (Enter kirim, Shift+Enter baris baru)"
             ></textarea>
             <div class="composer-toolbar">
               <div class="composer-model-controls">
-                <label for="modelSelect" class="sr-only">Pilih Model AgyDeck</label>
-                <select id="modelSelect" class="composer-select model-select" title="Pilih model AgyDeck">
-                  <option value="falcon">AgyDeck Falcon</option>
+                <label for="modelSelect" class="sr-only">Pilih Model OSIRIS</label>
+                <select id="modelSelect" class="composer-select model-select" title="Pilih model OSIRIS">
+                  <option value="falcon">OSIRIS Falcon</option>
                 </select>
                 <label for="effortSelect" class="sr-only">Tingkat penalaran</label>
                 <select id="effortSelect" class="composer-select" title="Tingkat penalaran">
@@ -292,7 +292,7 @@
           <div class="section-head">
             <div>
               <h2>Telemetri Server & Runtime</h2>
-              <p>Data diambil langsung dari host Linux dan database SQLite AgyDeck.</p>
+              <p>Data diambil langsung dari host Linux dan database SQLite OSIRIS.</p>
             </div>
             <div class="section-actions">
               <button id="refreshStatusBtn" class="btn-subtle" type="button">Muat Ulang</button>
@@ -321,7 +321,7 @@
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>Model AgyDeck</th>
+                      <th>Model OSIRIS</th>
                       <th>Sisa 5 Jam</th>
                       <th>Sisa Mingguan</th>
                       <th>Permintaan</th>
@@ -395,14 +395,14 @@
         <div class="dashboard-content settings-container">
           <div class="section-head">
             <div>
-              <h2>Pengaturan Model AgyDeck</h2>
+              <h2>Pengaturan Model OSIRIS</h2>
               <p>Konfigurasi ini disimpan di database lokal dan dipakai setiap kali sesi baru dijalankan.</p>
             </div>
           </div>
 
           <form id="settingsForm" class="panel-card form-stack">
             <div class="field">
-              <label for="setModel">Model Default AgyDeck</label>
+              <label for="setModel">Model Default OSIRIS</label>
               <select id="setModel" class="text-input"></select>
               <small id="setModelHint">Pilih profil model bawaan untuk setiap sesi baru.</small>
             </div>
@@ -420,7 +420,7 @@
             <div class="field">
               <label for="setWorkspace">Direktori Workspace</label>
               <input id="setWorkspace" type="text" class="text-input" placeholder="/home/agyuser/workspace" />
-              <small>Folder kerja tempat AgyDeck membaca dan memproses file.</small>
+              <small>Folder kerja tempat OSIRIS membaca dan memproses file.</small>
             </div>
 
             <div class="field">

@@ -20,7 +20,7 @@ from .config import config
 from .database import db
 from .models_catalog import DEFAULT_MODEL_ID, get_public_models, normalize_model_id, resolve_engine_model
 
-app = FastAPI(title="AgyDeck", version="1.1.0")
+app = FastAPI(title="OSIRIS", version="1.2.0")
 
 # In-memory short-lived OAuth state store (state -> expiry_timestamp)
 _OAUTH_STATES: dict[str, float] = {}
@@ -371,7 +371,7 @@ async def export_session(
     messages = db.list_messages(session_id)
     lines = [f"# {session['title']}", ""]
     for msg in messages:
-        heading = "User" if msg["role"] == "user" else "AgyDeck"
+        heading = "User" if msg["role"] == "user" else "OSIRIS"
         lines.append(f"## {heading}")
         lines.append("")
         lines.append(msg["content"])
@@ -458,7 +458,7 @@ async def chat_stream(
                 return
 
             lines = [
-                "### Sisa Kuota Model AgyDeck",
+                "### Sisa Kuota Model OSIRIS",
                 "",
                 "| Model | Sisa 5 Jam | Sisa Mingguan | Permintaan | Total Token |",
                 "| :--- | :---: | :---: | :---: | :---: |",
@@ -483,7 +483,7 @@ async def chat_stream(
             return
 
         if cmd_lower == "/models":
-            lines = ["### Daftar Model AgyDeck", ""]
+            lines = ["### Daftar Model OSIRIS", ""]
             for m in get_public_models():
                 effs = ", ".join(e.capitalize() for e in m["efforts"])
                 lines.append(f"- **{m['name']}** — {m['tagline']} *(Effort: {effs})*")
@@ -673,7 +673,7 @@ async def _build_quota_snapshot(force: bool = False) -> dict[str, Any]:
                 "name": m["name"],
                 "tagline": m["tagline"],
                 "pool_id": pool.get("id", "core"),
-                "pool_label": pool.get("label", "AgyDeck Pool"),
+                "pool_label": pool.get("label", "OSIRIS Pool"),
                 "five_hour_remaining": pool.get("five_hour_remaining"),
                 "five_hour_reset": pool.get("five_hour_reset"),
                 "weekly_remaining": pool.get("weekly_remaining"),

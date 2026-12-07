@@ -235,7 +235,7 @@
 
     if (viewName === "chat") {
       el.pageTitle.textContent = state.activeSession ? state.activeSession.title : "Chat Console";
-      el.pageSubtitle.textContent = "AgyDeck AI Streaming Interface";
+      el.pageSubtitle.textContent = "OSIRIS AI Streaming Interface";
     } else if (viewName === "runtime") {
       el.pageTitle.textContent = "Server & Runtime";
       el.pageSubtitle.textContent = "Telemetri host dan monitoring kuota real-time";
@@ -243,7 +243,7 @@
       startQuotaStream();
     } else if (viewName === "settings") {
       el.pageTitle.textContent = "Pengaturan Model";
-      el.pageSubtitle.textContent = "Default model AgyDeck, effort, sandbox, dan workspace";
+      el.pageSubtitle.textContent = "Default model OSIRIS, effort, sandbox, dan workspace";
       loadSettings();
     } else if (viewName === "account") {
       el.pageTitle.textContent = "Akun Saya";
@@ -323,7 +323,7 @@
 
     const roleLabel = document.createElement("span");
     roleLabel.className = "msg-role";
-    roleLabel.textContent = isUser ? (state.user?.name || "Anda") : "AgyDeck";
+    roleLabel.textContent = isUser ? (state.user?.name || "Anda") : "OSIRIS";
 
     const tag = document.createElement("span");
     tag.className = "msg-tag";
@@ -417,7 +417,7 @@
   function updateComposerMeta() {
     const model = getModelById(el.modelSelect.value);
     const effLabel = formatEffortLabel(el.effortSelect.value || "medium");
-    const modelPart = model ? `${model.name} (${effLabel}) - ${model.tagline}` : "AgyDeck";
+    const modelPart = model ? `${model.name} (${effLabel}) - ${model.tagline}` : "OSIRIS";
     if (state.activeSession && state.activeSession.agy_conversation_id) {
       el.activeSessionMeta.textContent = `${modelPart} | Sesi: ${state.activeSession.agy_conversation_id.slice(0, 8)}`;
     } else {
@@ -590,7 +590,7 @@
     const footer = assistantNode.querySelector(".msg-footer");
 
     mdTarget.innerHTML =
-      '<div class="loading-row"><span class="spinner" aria-hidden="true"></span><span>Memproses dengan AgyDeck...</span></div>';
+      '<div class="loading-row"><span class="spinner" aria-hidden="true"></span><span>Memproses dengan OSIRIS...</span></div>';
     footer.innerHTML =
       '<span class="spinner spinner-sm" aria-hidden="true"></span><span>Memproses...</span>';
 
@@ -874,7 +874,7 @@
         el.cliStatusText.textContent = "Demo Mode";
       } else if (cli.installed) {
         el.cliStatusPill.classList.add("is-ready");
-        el.cliStatusText.textContent = "AgyDeck Ready";
+        el.cliStatusText.textContent = "OSIRIS Ready";
       } else {
         el.cliStatusPill.classList.add("is-offline");
         el.cliStatusText.textContent = "Engine Tidak Ditemukan";
@@ -1117,7 +1117,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${(state.activeSession?.title || "agydeck-session").replace(/[^\w-]+/g, "_")}.md`;
+      a.download = `${(state.activeSession?.title || "osiris-session").replace(/[^\w-]+/g, "_")}.md`;
       a.click();
       URL.revokeObjectURL(url);
       showToast("Percakapan diekspor ke Markdown.");
@@ -1152,7 +1152,7 @@
     el.healthcheckBtn.disabled = true;
     el.healthcheckBanner.hidden = false;
     el.healthcheckBanner.className = "notice-banner";
-    el.healthcheckBanner.textContent = "Menjalankan uji koneksi ke AgyDeck Engine...";
+    el.healthcheckBanner.textContent = "Menjalankan uji koneksi ke OSIRIS Engine...";
     try {
       const res = await apiFetch("/api/system/healthcheck", { method: "POST" });
       const data = await res.json();
@@ -1185,7 +1185,7 @@
       });
       updateSandboxUI(el.setSandbox.checked);
       el.settingsFeedback.textContent = "Pengaturan tersimpan.";
-      showToast("Pengaturan AgyDeck diperbarui.");
+      showToast("Pengaturan OSIRIS diperbarui.");
       setTimeout(() => {
         el.settingsFeedback.textContent = "";
       }, 2500);

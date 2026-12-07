@@ -6,7 +6,7 @@ from typing import Any
 _CATALOG: list[dict[str, Any]] = [
     {
         "id": "swift",
-        "name": "AgyDeck Swift",
+        "name": "OSIRIS Swift",
         "short": "Swift",
         "tagline": "Cepat & ringan untuk tugas harian",
         "default_effort": "medium",
@@ -19,7 +19,7 @@ _CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "fox",
-        "name": "AgyDeck Fox",
+        "name": "OSIRIS Fox",
         "short": "Fox",
         "tagline": "Lincah & seimbang untuk coding umum",
         "default_effort": "medium",
@@ -31,7 +31,7 @@ _CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "falcon",
-        "name": "AgyDeck Falcon",
+        "name": "OSIRIS Falcon",
         "short": "Falcon",
         "tagline": "Tajam & flagship reasoning",
         "default_effort": "medium",
@@ -44,7 +44,7 @@ _CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "wolf",
-        "name": "AgyDeck Wolf",
+        "name": "OSIRIS Wolf",
         "short": "Wolf",
         "tagline": "Orkestrasi tugas multi-langkah",
         "default_effort": "medium",
@@ -56,7 +56,7 @@ _CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "panther",
-        "name": "AgyDeck Panther",
+        "name": "OSIRIS Panther",
         "short": "Panther",
         "tagline": "Presisi tinggi untuk coding & teks",
         "default_effort": "medium",
@@ -68,7 +68,7 @@ _CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "orca",
-        "name": "AgyDeck Orca",
+        "name": "OSIRIS Orca",
         "short": "Orca",
         "tagline": "Kelas berat untuk arsitektur kompleks",
         "default_effort": "medium",
@@ -123,14 +123,14 @@ def resolve_engine_model(model_id: str | None, effort: str | None) -> tuple[str,
 
 
 _MASK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\bGemini\s+Models\b", re.IGNORECASE), "AgyDeck Core (Swift, Fox, Falcon, Wolf)"),
-    (re.compile(r"\bClaude\s+and\s+GPT\s+models\b", re.IGNORECASE), "AgyDeck Pro (Panther, Orca)"),
-    (re.compile(r"\bgemini-4-hydrogen(?:-[a-z]+)?\b|\bGemini\s+4\s+Hydrogen\b", re.IGNORECASE), "AgyDeck Swift"),
-    (re.compile(r"\bgemini-4-carbon(?:-[a-z]+)?\b|\bGemini\s+4\s+Carbon\b", re.IGNORECASE), "AgyDeck Fox"),
-    (re.compile(r"\bgemini-4-neon(?:-[a-z]+)?\b|\bGemini\s+4\s+Neon\b", re.IGNORECASE), "AgyDeck Falcon"),
-    (re.compile(r"\bgemini-pro-orchestrator(?:-[a-z]+)?\b", re.IGNORECASE), "AgyDeck Wolf"),
-    (re.compile(r"\bclaude-sonnet-5-5(?:-[a-z]+)?\b|\bClaude\s+Sonnet\s+5\.5\b", re.IGNORECASE), "AgyDeck Panther"),
-    (re.compile(r"\bclaude-opus-5-5(?:-[a-z]+)?\b|\bClaude\s+Opus\s+5\.5\b", re.IGNORECASE), "AgyDeck Orca"),
+    (re.compile(r"\bGemini\s+Models\b", re.IGNORECASE), "OSIRIS Core (Swift, Fox, Falcon, Wolf)"),
+    (re.compile(r"\bClaude\s+and\s+GPT\s+models\b", re.IGNORECASE), "OSIRIS Pro (Panther, Orca)"),
+    (re.compile(r"\bgemini-4-hydrogen(?:-[a-z]+)?\b|\bGemini\s+4\s+Hydrogen\b", re.IGNORECASE), "OSIRIS Swift"),
+    (re.compile(r"\bgemini-4-carbon(?:-[a-z]+)?\b|\bGemini\s+4\s+Carbon\b", re.IGNORECASE), "OSIRIS Fox"),
+    (re.compile(r"\bgemini-4-neon(?:-[a-z]+)?\b|\bGemini\s+4\s+Neon\b", re.IGNORECASE), "OSIRIS Falcon"),
+    (re.compile(r"\bgemini-pro-orchestrator(?:-[a-z]+)?\b", re.IGNORECASE), "OSIRIS Wolf"),
+    (re.compile(r"\bclaude-sonnet-5-5(?:-[a-z]+)?\b|\bClaude\s+Sonnet\s+5\.5\b", re.IGNORECASE), "OSIRIS Panther"),
+    (re.compile(r"\bclaude-opus-5-5(?:-[a-z]+)?\b|\bClaude\s+Opus\s+5\.5\b", re.IGNORECASE), "OSIRIS Orca"),
     (re.compile(r"\b1970-01-01T00:00:00Z\b"), "-"),
 ]
 
