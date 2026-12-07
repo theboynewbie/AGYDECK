@@ -169,10 +169,10 @@ async def google_login() -> RedirectResponse:
 @app.get("/api/auth/google/callback")
 async def google_callback(code: str = "", state: str = "", error: str = "") -> RedirectResponse:
     if error or not code:
-        return RedirectResponse(url="/#auth_error=Login+Google+dibatalkan")
+        return RedirectResponse(url="/login#auth_error=Login+Google+dibatalkan")
     exp = _OAUTH_STATES.pop(state, None)
     if not exp or exp < time.time():
-        return RedirectResponse(url="/#auth_error=Sesi+OAuth+kedaluwarsa")
+        return RedirectResponse(url="/login#auth_error=Sesi+OAuth+kedaluwarsa")
 
     redirect_uri = f"{config.public_url}/api/auth/google/callback"
     try:
@@ -196,7 +196,7 @@ async def google_callback(code: str = "", state: str = "", error: str = "") -> R
 
         access_token = token_json.get("access_token")
         if not access_token:
-            return RedirectResponse(url="/#auth_error=Gagal+mendapatkan+token+Google")
+            return RedirectResponse(url="/login#auth_error=Gagal+mendapatkan+token+Google")
 
         info_req = urllib.request.Request(
             "https://www.googleapis.com/oauth2/v3/userinfo",
@@ -209,16 +209,16 @@ async def google_callback(code: str = "", state: str = "", error: str = "") -> R
         email = str(profile.get("email") or "").strip().lower()
         name = str(profile.get("name") or email.split("@")[0])
         if not sub or not email:
-            return RedirectResponse(url="/#auth_error=Profil+Google+tidak+lengkap")
+            return RedirectResponse(url="/login#auth_error=Profil+Google+tidak+lengkap")
 
         user = db.upsert_google_user(google_sub=sub, email=email, name=name)
         if not user.get("is_active", True):
-            return RedirectResponse(url="/#auth_error=Akun+Anda+dinonaktifkan+oleh+admin")
+            return RedirectResponse(url="/login#auth_error=Akun+Anda+dinonaktifkan+oleh+admin")
 
         session_token = _issue_token(user)
         return RedirectResponse(url=f"/#google_token={urllib.parse.quote(session_token)}")
     except Exception:
-        return RedirectResponse(url="/#auth_error=Gagal+memproses+login+Google")
+        return RedirectResponse(url="/login#auth_error=Gagal+memproses+login+Google")
 
 
 # --- Masked models catalog (all authenticated users) ---
@@ -540,3 +540,13 @@ if config.frontend_dir.exists():
 @app.get("/")
 async def index() -> FileResponse:
     return FileResponse(str(config.frontend_dir / "index.html"))
+
+
+@app.get("/login")
+async def login_page() -> FileResponse:
+    return FileResponse(str(config.frontend_dir / "login.html"))
+
+
+@app.get("/register")
+async def register_page() -> FileResponse:
+    return FileResponse(str(config.frontend_dir / "register.html"))

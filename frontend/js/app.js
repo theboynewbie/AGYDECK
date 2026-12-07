@@ -73,22 +73,6 @@
     refreshUsersBtn: document.getElementById("refreshUsersBtn"),
     usersTableBody: document.getElementById("usersTableBody"),
 
-    authModal: document.getElementById("authModal"),
-    tabLoginBtn: document.getElementById("tabLoginBtn"),
-    tabRegisterBtn: document.getElementById("tabRegisterBtn"),
-    googleAuthBtn: document.getElementById("googleAuthBtn"),
-    loginForm: document.getElementById("loginForm"),
-    loginEmail: document.getElementById("loginEmail"),
-    loginPassword: document.getElementById("loginPassword"),
-    loginError: document.getElementById("loginError"),
-    loginSubmitBtn: document.getElementById("loginSubmitBtn"),
-    registerForm: document.getElementById("registerForm"),
-    regName: document.getElementById("regName"),
-    regEmail: document.getElementById("regEmail"),
-    regPassword: document.getElementById("regPassword"),
-    registerError: document.getElementById("registerError"),
-    registerSubmitBtn: document.getElementById("registerSubmitBtn"),
-
     renameModal: document.getElementById("renameModal"),
     renameForm: document.getElementById("renameForm"),
     renameInput: document.getElementById("renameInput"),
@@ -147,40 +131,7 @@
     state.token = "";
     state.user = null;
     localStorage.removeItem("agydeck_auth_token");
-    openAuthModal("login");
-  }
-
-  function setAuthTab(mode) {
-    const isLogin = mode === "login";
-    el.tabLoginBtn.classList.toggle("is-active", isLogin);
-    el.tabLoginBtn.setAttribute("aria-selected", String(isLogin));
-    el.tabRegisterBtn.classList.toggle("is-active", !isLogin);
-    el.tabRegisterBtn.setAttribute("aria-selected", String(!isLogin));
-    el.loginForm.hidden = !isLogin;
-    el.registerForm.hidden = isLogin;
-    el.loginError.hidden = true;
-    el.registerError.hidden = true;
-    const sub = document.querySelector(".auth-sub");
-    if (sub) {
-      sub.textContent = isLogin
-        ? "Masuk ke akun AgyDeck Anda"
-        : "Buat akun baru (otomatis sebagai User)";
-    }
-    const gSpan = el.googleAuthBtn.querySelector("span");
-    if (gSpan) {
-      gSpan.textContent = isLogin ? "Masuk dengan Google" : "Daftar dengan Google";
-    }
-  }
-
-  function openAuthModal(mode = "login", errorMessage = "") {
-    setAuthTab(mode);
-    el.authModal.hidden = false;
-    if (errorMessage) {
-      const targetErr = mode === "login" ? el.loginError : el.registerError;
-      targetErr.textContent = errorMessage;
-      targetErr.hidden = false;
-    }
-    (mode === "login" ? el.loginEmail : el.regName).focus();
+    window.location.replace("/login");
   }
 
   function applyRoleUI(user) {
@@ -1009,84 +960,7 @@
   el.refreshUsersBtn.addEventListener("click", loadUsers);
 
   el.logoutBtn.addEventListener("click", () => {
-    state.activeSessionId = null;
-    state.activeSession = null;
-    state.sessions = [];
-    el.messageList.innerHTML = "";
-    el.sessionList.innerHTML = "";
     handleUnauthorized();
-    showToast("Anda telah keluar.");
-  });
-
-  el.tabLoginBtn.addEventListener("click", () => setAuthTab("login"));
-  el.tabRegisterBtn.addEventListener("click", () => setAuthTab("register"));
-
-  el.googleAuthBtn.addEventListener("click", () => {
-    if (!state.googleEnabled) {
-      const targetErr = el.loginForm.hidden ? el.registerError : el.loginError;
-      targetErr.textContent = "Google Sign-In belum aktif di server. Isi GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET di file .env.";
-      targetErr.hidden = false;
-      return;
-    }
-    window.location.href = "/api/auth/google/login";
-  });
-
-  el.loginForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    el.loginError.hidden = true;
-    el.loginSubmitBtn.disabled = true;
-    try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: el.loginEmail.value.trim(),
-          password: el.loginPassword.value,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Gagal masuk.");
-      state.token = data.token;
-      localStorage.setItem("agydeck_auth_token", data.token);
-      el.authModal.hidden = true;
-      el.loginPassword.value = "";
-      await initAuthenticatedApp(data.user);
-    } catch (err) {
-      el.loginError.textContent = err.message;
-      el.loginError.hidden = false;
-    } finally {
-      el.loginSubmitBtn.disabled = false;
-    }
-  });
-
-  el.registerForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    el.registerError.hidden = true;
-    el.registerSubmitBtn.disabled = true;
-    try {
-      const res = await fetch("/api/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: el.regName.value.trim(),
-          email: el.regEmail.value.trim(),
-          password: el.regPassword.value,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Gagal mendaftar.");
-      state.token = data.token;
-      localStorage.setItem("agydeck_auth_token", data.token);
-      el.authModal.hidden = true;
-      el.regPassword.value = "";
-      showToast("Akun berhasil dibuat sebagai User.");
-      await initAuthenticatedApp(data.user);
-    } catch (err) {
-      el.registerError.textContent = err.message;
-      el.registerError.hidden = false;
-    } finally {
-      el.registerSubmitBtn.disabled = false;
-    }
   });
 
   el.cancelRenameBtn.addEventListener("click", () => {
@@ -1140,38 +1014,26 @@
   async function bootstrap() {
     applyTheme(state.theme);
 
-    // Check Google OAuth redirect hash (#google_token=... or #auth_error=...)
-    let hashError = "";
     if (window.location.hash) {
       const params = new URLSearchParams(window.location.hash.slice(1));
       if (params.get("google_token")) {
         state.token = params.get("google_token");
         localStorage.setItem("agydeck_auth_token", state.token);
         history.replaceState(null, "", window.location.pathname);
-      } else if (params.get("auth_error")) {
-        hashError = params.get("auth_error");
-        history.replaceState(null, "", window.location.pathname);
       }
     }
 
-    try {
-      const cfgRes = await fetch("/api/auth/config");
-      const cfg = await cfgRes.json();
-      state.googleEnabled = Boolean(cfg.google_enabled);
-    } catch (_) {}
-
     if (!state.token) {
-      openAuthModal("login", hashError);
+      window.location.replace("/login");
       return;
     }
 
     try {
       const meRes = await apiFetch("/api/auth/me");
       const { user } = await meRes.json();
-      el.authModal.hidden = true;
       await initAuthenticatedApp(user);
     } catch (_) {
-      openAuthModal("login", hashError);
+      handleUnauthorized();
     }
   }
 
