@@ -385,7 +385,7 @@ class Database:
     # --- Settings ---
     def get_settings(self) -> dict[str, Any]:
         defaults: dict[str, Any] = {
-            "default_model": "falcon",
+            "default_model": "swift",
             "default_effort": "medium",
             "sandbox": config.sandbox,
             "timeout_seconds": config.timeout_seconds,

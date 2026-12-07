@@ -6,7 +6,7 @@
     theme: localStorage.getItem("agydeck_theme") || "dark",
     view: "chat",
     models: [],
-    defaultModel: "falcon",
+    defaultModel: "swift",
     sessions: [],
     activeSessionId: null,
     activeSession: null,
@@ -516,7 +516,7 @@
       const res = await apiFetch("/api/models");
       const data = await res.json();
       state.models = data.models || [];
-      state.defaultModel = data.default_model || "falcon";
+      state.defaultModel = data.default_model || "swift";
 
       [el.modelSelect, el.setModel].forEach((sel) => {
         sel.innerHTML = "";

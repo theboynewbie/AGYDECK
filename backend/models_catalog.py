@@ -81,7 +81,7 @@ _CATALOG: list[dict[str, Any]] = [
 ]
 
 _BY_ID: dict[str, dict[str, Any]] = {item["id"]: item for item in _CATALOG}
-DEFAULT_MODEL_ID = "falcon"
+DEFAULT_MODEL_ID = "swift"
 
 
 def get_public_models() -> list[dict[str, Any]]:
