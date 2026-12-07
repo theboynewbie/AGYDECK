@@ -1,3 +1,4 @@
+import re
 from typing import Any
 
 # Masked model catalog: UI only ever sees animal codenames.
@@ -119,3 +120,25 @@ def resolve_engine_model(model_id: str | None, effort: str | None) -> tuple[str,
     req_effort = (effort or "").strip().lower()
     chosen_effort = req_effort if req_effort in variants else entry["default_effort"]
     return (variants[chosen_effort], "")
+
+
+_MASK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\bGemini\s+Models\b", re.IGNORECASE), "AgyDeck Core (Swift, Fox, Falcon, Wolf)"),
+    (re.compile(r"\bClaude\s+and\s+GPT\s+models\b", re.IGNORECASE), "AgyDeck Pro (Panther, Orca)"),
+    (re.compile(r"\bgemini-4-hydrogen(?:-[a-z]+)?\b|\bGemini\s+4\s+Hydrogen\b", re.IGNORECASE), "AgyDeck Swift"),
+    (re.compile(r"\bgemini-4-carbon(?:-[a-z]+)?\b|\bGemini\s+4\s+Carbon\b", re.IGNORECASE), "AgyDeck Fox"),
+    (re.compile(r"\bgemini-4-neon(?:-[a-z]+)?\b|\bGemini\s+4\s+Neon\b", re.IGNORECASE), "AgyDeck Falcon"),
+    (re.compile(r"\bgemini-pro-orchestrator(?:-[a-z]+)?\b", re.IGNORECASE), "AgyDeck Wolf"),
+    (re.compile(r"\bclaude-sonnet-5-5(?:-[a-z]+)?\b|\bClaude\s+Sonnet\s+5\.5\b", re.IGNORECASE), "AgyDeck Panther"),
+    (re.compile(r"\bclaude-opus-5-5(?:-[a-z]+)?\b|\bClaude\s+Opus\s+5\.5\b", re.IGNORECASE), "AgyDeck Orca"),
+    (re.compile(r"\b1970-01-01T00:00:00Z\b"), "-"),
+]
+
+
+def mask_output_text(text: str) -> str:
+    if not text:
+        return text
+    out = text
+    for pattern, replacement in _MASK_PATTERNS:
+        out = pattern.sub(replacement, out)
+    return out

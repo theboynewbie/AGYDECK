@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, AsyncGenerator
 
 from .config import config
+from .models_catalog import mask_output_text
 
 
 class AgyRunner:
@@ -339,7 +340,7 @@ class AgyRunner:
                     tool_events.append(tool_item)
                     yield {"type": "tool", "tool": tool_item}
                 elif kind == "token":
-                    chunk = parsed.get("text", "")
+                    chunk = mask_output_text(parsed.get("text", ""))
                     if chunk:
                         collected_text.append(chunk)
                         yield {"type": "token", "text": chunk}
@@ -351,8 +352,8 @@ class AgyRunner:
                     if parsed.get("status"):
                         final_status = parsed["status"]
                     if parsed.get("error"):
-                        final_error = parsed["error"]
-                    full_resp = parsed.get("response", "")
+                        final_error = mask_output_text(str(parsed["error"]))
+                    full_resp = mask_output_text(parsed.get("response", ""))
                     if full_resp and not collected_text:
                         collected_text.append(full_resp)
                         yield {"type": "token", "text": full_resp}

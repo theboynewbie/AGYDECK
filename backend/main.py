@@ -434,9 +434,72 @@ async def chat_stream(
     workspace = Path(str(settings.get("workspace") or config.workspace)).resolve()
 
     user_msg = db.add_message(session_id=session_id, role="user", content=prompt)
+    cmd_lower = prompt.lower().strip()
 
     async def event_generator():
         yield _sse("session", {"session": session, "user_message": user_msg})
+
+        # Intercept /usage and /models so responses always use masked AgyDeck model names
+        if cmd_lower in {"/usage", "/quota"}:
+            started = time.perf_counter()
+            snapshot = await _build_quota_snapshot(force=True)
+            elapsed = round(time.perf_counter() - started, 2)
+            if not snapshot.get("ok"):
+                err_text = snapshot.get("error") or "Gagal mengambil data kuota."
+                assistant_msg = db.add_message(
+                    session_id=session_id,
+                    role="assistant",
+                    content=f"Error: {err_text}",
+                    status="ERROR",
+                    duration_seconds=elapsed,
+                    model_alias=model_alias,
+                )
+                yield _sse("error", {"error": err_text, "assistant_message": assistant_msg})
+                return
+
+            lines = [
+                "### Sisa Kuota Model AgyDeck",
+                "",
+                "| Model | Sisa 5 Jam | Sisa Mingguan | Permintaan | Total Token |",
+                "| :--- | :---: | :---: | :---: | :---: |",
+            ]
+            for m in snapshot.get("models", []):
+                fh = f"{m['five_hour_remaining']}%" if m.get("five_hour_remaining") is not None else "-"
+                wk = f"{m['weekly_remaining']}%" if m.get("weekly_remaining") is not None else "-"
+                lines.append(
+                    f"| **{m['name']}** | {fh} | {wk} | {m.get('turns', 0)}x | {m.get('total_tokens', 0):,} |"
+                )
+            reply_md = "\n".join(lines)
+            yield _sse("token", {"text": reply_md})
+            assistant_msg = db.add_message(
+                session_id=session_id,
+                role="assistant",
+                content=reply_md,
+                duration_seconds=elapsed,
+                status="SUCCESS",
+                model_alias=model_alias,
+            )
+            yield _sse("done", {"session": db.get_session(session_id, user_id=user["id"]), "assistant_message": assistant_msg})
+            return
+
+        if cmd_lower == "/models":
+            lines = ["### Daftar Model AgyDeck", ""]
+            for m in get_public_models():
+                effs = ", ".join(e.capitalize() for e in m["efforts"])
+                lines.append(f"- **{m['name']}** — {m['tagline']} *(Effort: {effs})*")
+            reply_md = "\n".join(lines)
+            yield _sse("token", {"text": reply_md})
+            assistant_msg = db.add_message(
+                session_id=session_id,
+                role="assistant",
+                content=reply_md,
+                duration_seconds=0.01,
+                status="SUCCESS",
+                model_alias=model_alias,
+            )
+            yield _sse("done", {"session": db.get_session(session_id, user_id=user["id"]), "assistant_message": assistant_msg})
+            return
+
         lock = runner.get_lock(session_id)
         if lock.locked():
             yield _sse("error", {"error": "Sesi ini masih memproses permintaan sebelumnya. Tunggu atau klik Stop."})
