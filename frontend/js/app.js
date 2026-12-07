@@ -160,6 +160,16 @@
     el.registerForm.hidden = isLogin;
     el.loginError.hidden = true;
     el.registerError.hidden = true;
+    const sub = document.querySelector(".auth-sub");
+    if (sub) {
+      sub.textContent = isLogin
+        ? "Masuk ke akun AgyDeck Anda"
+        : "Buat akun baru (otomatis sebagai User)";
+    }
+    const gSpan = el.googleAuthBtn.querySelector("span");
+    if (gSpan) {
+      gSpan.textContent = isLogin ? "Masuk dengan Google" : "Daftar dengan Google";
+    }
   }
 
   function openAuthModal(mode = "login", errorMessage = "") {
