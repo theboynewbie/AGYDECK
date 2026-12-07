@@ -3,6 +3,8 @@
     token: localStorage.getItem("agydeck_token") || "",
     theme: localStorage.getItem("agydeck_theme") || "dark",
     view: "chat",
+    models: [],
+    defaultModel: "falcon",
     sessions: [],
     activeSessionId: null,
     activeSession: null,
@@ -29,7 +31,7 @@
     pageTitle: document.getElementById("pageTitle"),
     pageSubtitle: document.getElementById("pageSubtitle"),
     chatToolbar: document.getElementById("chatToolbar"),
-    modelInput: document.getElementById("modelInput"),
+    modelSelect: document.getElementById("modelSelect"),
     effortSelect: document.getElementById("effortSelect"),
     sandboxToggleBtn: document.getElementById("sandboxToggleBtn"),
     exportBtn: document.getElementById("exportBtn"),
@@ -55,6 +57,7 @@
 
     settingsForm: document.getElementById("settingsForm"),
     setModel: document.getElementById("setModel"),
+    setModelHint: document.getElementById("setModelHint"),
     setEffort: document.getElementById("setEffort"),
     setWorkspace: document.getElementById("setWorkspace"),
     setTimeout: document.getElementById("setTimeout"),
@@ -275,6 +278,68 @@
     el.chatScroll.scrollTop = el.chatScroll.scrollHeight;
   }
 
+  function getModelById(id) {
+    return state.models.find((m) => m.id === id) || state.models[0] || null;
+  }
+
+  function formatEffortLabel(eff) {
+    const map = { low: "Low", medium: "Medium", high: "High", xhigh: "XHigh" };
+    return map[eff] || eff;
+  }
+
+  function populateEffortSelect(selectEl, modelId, preferredEffort) {
+    const model = getModelById(modelId);
+    const efforts = model ? model.efforts : ["low", "medium", "high"];
+    const fallback = model ? model.default_effort : "medium";
+    const chosen = efforts.includes(preferredEffort) ? preferredEffort : fallback;
+    const isTopbar = selectEl === el.effortSelect;
+
+    selectEl.innerHTML = "";
+    efforts.forEach((eff) => {
+      const opt = document.createElement("option");
+      opt.value = eff;
+      opt.textContent = isTopbar ? `Effort: ${formatEffortLabel(eff)}` : formatEffortLabel(eff);
+      if (eff === chosen) opt.selected = true;
+      selectEl.append(opt);
+    });
+  }
+
+  function updateComposerMeta() {
+    const model = getModelById(el.modelSelect.value);
+    const effLabel = formatEffortLabel(el.effortSelect.value || "medium");
+    const modelPart = model ? `${model.name} (${effLabel}) - ${model.tagline}` : "AgyDeck";
+    if (state.activeSession && state.activeSession.agy_conversation_id) {
+      el.activeSessionMeta.textContent = `${modelPart} | Sesi: ${state.activeSession.agy_conversation_id.slice(0, 8)}`;
+    } else {
+      el.activeSessionMeta.textContent = modelPart;
+    }
+  }
+
+  async function loadModels() {
+    try {
+      const res = await apiFetch("/api/models");
+      const data = await res.json();
+      state.models = data.models || [];
+      state.defaultModel = data.default_model || "falcon";
+
+      [el.modelSelect, el.setModel].forEach((sel) => {
+        sel.innerHTML = "";
+        state.models.forEach((m) => {
+          const opt = document.createElement("option");
+          opt.value = m.id;
+          opt.textContent = sel === el.setModel ? `${m.name} - ${m.tagline}` : m.name;
+          sel.append(opt);
+        });
+      });
+
+      el.modelSelect.value = state.defaultModel;
+      populateEffortSelect(el.effortSelect, state.defaultModel, "medium");
+      el.setModel.value = state.defaultModel;
+      populateEffortSelect(el.setEffort, state.defaultModel, "medium");
+      updateComposerMeta();
+    } catch (_) {}
+  }
+
   function updateSandboxUI(isOn) {
     state.sandbox = Boolean(isOn);
     el.sandboxToggleBtn.classList.toggle("is-on", state.sandbox);
@@ -367,7 +432,7 @@
     el.messageList.innerHTML = "";
     el.chatEmpty.hidden = false;
     el.exportBtn.disabled = true;
-    el.activeSessionMeta.textContent = "Sesi baru akan dibuat otomatis saat pesan pertama dikirim.";
+    updateComposerMeta();
     if (state.view === "chat") el.pageTitle.textContent = "Chat Console";
     renderSessionList();
     switchView("chat");
@@ -385,11 +450,12 @@
       el.chatEmpty.hidden = messages.length > 0;
       messages.forEach((m) => el.messageList.append(createMessageNode(m)));
       el.exportBtn.disabled = false;
-      if (data.session.model) el.modelInput.value = data.session.model;
-      if (data.session.effort !== undefined) el.effortSelect.value = data.session.effort || "";
-      el.activeSessionMeta.textContent = data.session.agy_conversation_id
-        ? `Conversation ID: ${data.session.agy_conversation_id}`
-        : "Sesi aktif siap dilanjutkan.";
+      const sessionModel = data.session.model && getModelById(data.session.model)
+        ? data.session.model
+        : state.defaultModel;
+      el.modelSelect.value = sessionModel;
+      populateEffortSelect(el.effortSelect, sessionModel, data.session.effort || "medium");
+      updateComposerMeta();
       switchView("chat");
       renderSessionList();
       scrollToBottom();
@@ -432,7 +498,7 @@
         body: JSON.stringify({
           session_id: state.activeSessionId,
           prompt,
-          model: el.modelInput.value.trim(),
+          model: el.modelSelect.value,
           effort: el.effortSelect.value,
           sandbox: state.sandbox,
         }),
@@ -512,9 +578,7 @@
             footer.textContent = parts.join(" | ");
             if (payload.session) {
               state.activeSession = payload.session;
-              el.activeSessionMeta.textContent = payload.session.agy_conversation_id
-                ? `Conversation ID: ${payload.session.agy_conversation_id}`
-                : "Sesi aktif.";
+              updateComposerMeta();
             }
             loadSessions(el.sessionSearch.value);
           }
@@ -604,15 +668,20 @@
     try {
       const res = await apiFetch("/api/settings");
       const { settings } = await res.json();
-      el.setModel.value = settings.default_model || "";
-      el.setEffort.value = settings.default_effort || "";
+      const defModel = settings.default_model && getModelById(settings.default_model)
+        ? settings.default_model
+        : state.defaultModel;
+      const defEffort = settings.default_effort || "medium";
+      el.setModel.value = defModel;
+      populateEffortSelect(el.setEffort, defModel, defEffort);
       el.setWorkspace.value = settings.workspace || "";
       el.setTimeout.value = settings.timeout_seconds ?? 300;
       el.setSandbox.checked = Boolean(settings.sandbox);
       updateSandboxUI(Boolean(settings.sandbox));
       if (!state.activeSessionId) {
-        el.modelInput.value = settings.default_model || "";
-        el.effortSelect.value = settings.default_effort || "";
+        el.modelSelect.value = defModel;
+        populateEffortSelect(el.effortSelect, defModel, defEffort);
+        updateComposerMeta();
       }
     } catch (_) {}
   }
@@ -648,6 +717,45 @@
 
   el.sessionSearch.addEventListener("input", () => {
     loadSessions(el.sessionSearch.value);
+  });
+
+  el.modelSelect.addEventListener("change", async () => {
+    populateEffortSelect(el.effortSelect, el.modelSelect.value, el.effortSelect.value);
+    updateComposerMeta();
+    const chosen = getModelById(el.modelSelect.value);
+    if (state.activeSessionId) {
+      try {
+        await apiFetch(`/api/sessions/${state.activeSessionId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: el.modelSelect.value,
+            effort: el.effortSelect.value,
+          }),
+        });
+      } catch (_) {}
+    }
+    if (chosen) showToast(`Model diganti ke ${chosen.name}`);
+  });
+
+  el.effortSelect.addEventListener("change", async () => {
+    updateComposerMeta();
+    if (state.activeSessionId) {
+      try {
+        await apiFetch(`/api/sessions/${state.activeSessionId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: el.modelSelect.value,
+            effort: el.effortSelect.value,
+          }),
+        });
+      } catch (_) {}
+    }
+  });
+
+  el.setModel.addEventListener("change", () => {
+    populateEffortSelect(el.setEffort, el.setModel.value, el.setEffort.value);
   });
 
   el.sandboxToggleBtn.addEventListener("click", () => {
@@ -722,7 +830,7 @@
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          default_model: el.setModel.value.trim(),
+          default_model: el.setModel.value,
           default_effort: el.setEffort.value,
           workspace: el.setWorkspace.value.trim(),
           timeout_seconds: Number(el.setTimeout.value || 0),
@@ -806,6 +914,7 @@
       openAuthModal();
       return;
     }
+    await loadModels();
     await Promise.all([loadSettings(), loadSessions(), loadSystemStatus()]);
   }
 

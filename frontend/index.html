@@ -157,22 +157,18 @@
 
         <div id="chatToolbar" class="topbar-controls">
           <div class="control-group">
-            <label for="modelInput" class="sr-only">Model</label>
-            <input
-              id="modelInput"
-              type="text"
-              class="compact-input"
-              placeholder="AgyDeck (Default)"
-              title="Kosongkan untuk memakai model default AgyDeck"
-            />
+            <label for="modelSelect" class="sr-only">Pilih Model AgyDeck</label>
+            <select id="modelSelect" class="compact-select model-select" title="Pilih model AgyDeck">
+              <option value="falcon">AgyDeck Falcon</option>
+            </select>
           </div>
           <div class="control-group">
             <label for="effortSelect" class="sr-only">Reasoning effort</label>
-            <select id="effortSelect" class="compact-select" title="Reasoning effort">
-              <option value="">Effort: Default</option>
+            <select id="effortSelect" class="compact-select" title="Tingkat penalaran">
               <option value="low">Effort: Low</option>
-              <option value="medium">Effort: Medium</option>
+              <option value="medium" selected>Effort: Medium</option>
               <option value="high">Effort: High</option>
+              <option value="xhigh">Effort: XHigh</option>
             </select>
           </div>
           <button
@@ -337,18 +333,18 @@
 
           <form id="settingsForm" class="panel-card form-stack">
             <div class="field">
-              <label for="setModel">Model Default (opsional)</label>
-              <input id="setModel" type="text" class="text-input" placeholder="Kosongkan untuk memakai model default AgyDeck" />
-              <small>Biarkan kosong untuk menggunakan profil model bawaan AgyDeck.</small>
+              <label for="setModel">Model Default AgyDeck</label>
+              <select id="setModel" class="text-input"></select>
+              <small id="setModelHint">Pilih profil model bawaan untuk setiap sesi baru.</small>
             </div>
 
             <div class="field">
               <label for="setEffort">Reasoning Effort Default</label>
               <select id="setEffort" class="text-input">
-                <option value="">Default AgyDeck</option>
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
+                <option value="xhigh">XHigh</option>
               </select>
             </div>
 

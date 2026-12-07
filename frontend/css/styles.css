@@ -594,6 +594,12 @@ select:disabled {
   width: 170px;
 }
 
+.model-select {
+  min-width: 190px;
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
 /* View Panels */
 .view-panel {
   flex: 1;

@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from .agy_runner import runner
 from .config import config
 from .database import db
+from .models_catalog import DEFAULT_MODEL_ID, get_public_models, normalize_model_id, resolve_engine_model
 
 app = FastAPI(title="AgyDeck", version="1.0.0")
 
@@ -72,6 +73,12 @@ async def auth_verify(body: AuthCheckRequest) -> dict[str, Any]:
     if body.token.strip() != config.access_token:
         raise HTTPException(status_code=401, detail="Access token tidak valid.")
     return {"ok": True}
+
+
+# --- Masked models catalog ---
+@app.get("/api/models", dependencies=[Depends(verify_auth)])
+async def list_models() -> dict[str, Any]:
+    return {"default_model": DEFAULT_MODEL_ID, "models": get_public_models()}
 
 
 # --- Session endpoints ---
@@ -173,8 +180,11 @@ async def chat_stream(body: ChatStreamRequest) -> StreamingResponse:
         if auto_title:
             session = db.update_session(session_id, title=auto_title) or session
 
-    model = body.model if body.model != "" else (session["model"] or settings["default_model"])
-    effort = body.effort if body.effort != "" else (session["effort"] or settings["default_effort"])
+    model_alias = normalize_model_id(
+        body.model if body.model != "" else (session["model"] or settings["default_model"] or DEFAULT_MODEL_ID)
+    )
+    effort = body.effort if body.effort != "" else (session["effort"] or settings["default_effort"] or "medium")
+    engine_model, engine_effort = resolve_engine_model(model_alias, effort)
     sandbox = settings["sandbox"] if body.sandbox is None else body.sandbox
     timeout_seconds = int(settings.get("timeout_seconds") or 300)
     workspace = Path(str(settings.get("workspace") or config.workspace)).resolve()
@@ -193,8 +203,8 @@ async def chat_stream(body: ChatStreamRequest) -> StreamingResponse:
                 session_id=session_id,
                 prompt=prompt,
                 agy_conversation_id=session.get("agy_conversation_id"),
-                model=model,
-                effort=effort,
+                model=engine_model,
+                effort=engine_effort,
                 sandbox=sandbox,
                 timeout_seconds=timeout_seconds,
                 workspace=workspace,
@@ -218,7 +228,12 @@ async def chat_stream(body: ChatStreamRequest) -> StreamingResponse:
                 elif ev_type == "done":
                     new_conv_id = ev.get("conversation_id")
                     if new_conv_id:
-                        db.update_session(session_id, agy_conversation_id=new_conv_id, model=model, effort=effort)
+                        db.update_session(
+                            session_id,
+                            agy_conversation_id=new_conv_id,
+                            model=model_alias,
+                            effort=effort,
+                        )
                     assistant_msg = db.add_message(
                         session_id=session_id,
                         role="assistant",
