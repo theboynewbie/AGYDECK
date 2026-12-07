@@ -144,14 +144,14 @@
 
     if (viewName === "chat") {
       el.pageTitle.textContent = state.activeSession ? state.activeSession.title : "Chat Console";
-      el.pageSubtitle.textContent = "Antigravity CLI Streaming Interface";
+      el.pageSubtitle.textContent = "AgyDeck AI Streaming Interface";
     } else if (viewName === "runtime") {
       el.pageTitle.textContent = "Server & Runtime";
-      el.pageSubtitle.textContent = "Telemetri host dan status Antigravity CLI";
+      el.pageSubtitle.textContent = "Telemetri host dan status AgyDeck Engine";
       loadSystemStatus();
     } else if (viewName === "settings") {
-      el.pageTitle.textContent = "Pengaturan CLI";
-      el.pageSubtitle.textContent = "Default model, effort, sandbox, dan workspace";
+      el.pageTitle.textContent = "Pengaturan Model";
+      el.pageSubtitle.textContent = "Default model AgyDeck, effort, sandbox, dan workspace";
       loadSettings();
     }
     closeMobileDrawer();
@@ -216,7 +216,7 @@
 
     const roleLabel = document.createElement("span");
     roleLabel.className = "msg-role";
-    roleLabel.textContent = msg.role === "user" ? "Anda" : "Antigravity";
+    roleLabel.textContent = msg.role === "user" ? "Anda" : "AgyDeck";
 
     const bubble = document.createElement("div");
     bubble.className = "msg-bubble";
@@ -410,7 +410,7 @@
     el.stopBtn.hidden = false;
 
     const userNode = createMessageNode({ role: "user", content: prompt });
-    const assistantNode = createMessageNode({ role: "assistant", content: "Menghubungkan ke Antigravity CLI..." });
+    const assistantNode = createMessageNode({ role: "assistant", content: "Menghubungkan ke AgyDeck..." });
     const mdTarget = assistantNode.querySelector(".msg-markdown");
     const traceDetails = assistantNode.querySelector(".msg-trace");
     const traceBody = assistantNode.querySelector(".msg-trace-body");
@@ -560,10 +560,10 @@
         el.cliStatusText.textContent = "Demo Mode";
       } else if (cli.installed) {
         el.cliStatusPill.classList.add("is-ready");
-        el.cliStatusText.textContent = "CLI Ready";
+        el.cliStatusText.textContent = "AgyDeck Ready";
       } else {
         el.cliStatusPill.classList.add("is-offline");
-        el.cliStatusText.textContent = "CLI Tidak Ditemukan";
+        el.cliStatusText.textContent = "Engine Tidak Ditemukan";
       }
 
       document.getElementById("statCpu").textContent = `${host.cpu_percent}%`;
@@ -698,7 +698,7 @@
     el.healthcheckBtn.disabled = true;
     el.healthcheckBanner.hidden = false;
     el.healthcheckBanner.className = "notice-banner";
-    el.healthcheckBanner.textContent = "Menjalankan uji koneksi ke Antigravity CLI...";
+    el.healthcheckBanner.textContent = "Menjalankan uji koneksi ke AgyDeck Engine...";
     try {
       const res = await apiFetch("/api/system/healthcheck", { method: "POST" });
       const data = await res.json();
@@ -731,7 +731,7 @@
       });
       updateSandboxUI(el.setSandbox.checked);
       el.settingsFeedback.textContent = "Pengaturan tersimpan.";
-      showToast("Pengaturan CLI diperbarui.");
+      showToast("Pengaturan AgyDeck diperbarui.");
       setTimeout(() => {
         el.settingsFeedback.textContent = "";
       }, 2500);

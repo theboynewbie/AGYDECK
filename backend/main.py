@@ -130,7 +130,7 @@ async def export_session(session_id: str) -> PlainTextResponse:
     messages = db.list_messages(session_id)
     lines = [f"# {session['title']}", ""]
     for msg in messages:
-        heading = "User" if msg["role"] == "user" else "Antigravity"
+        heading = "User" if msg["role"] == "user" else "AgyDeck"
         lines.append(f"## {heading}")
         lines.append("")
         lines.append(msg["content"])

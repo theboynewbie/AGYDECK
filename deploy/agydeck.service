@@ -1,5 +1,5 @@
 [Unit]
-Description=AgyDeck - Antigravity CLI Web Dashboard
+Description=AgyDeck - Personal AI Web Dashboard
 After=network-online.target
 Wants=network-online.target
 

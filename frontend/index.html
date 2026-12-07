@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AgyDeck - Antigravity Server Dashboard</title>
+  <title>AgyDeck - AI Command Dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -78,7 +78,7 @@
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
-          <span class="nav-label">Pengaturan CLI</span>
+          <span class="nav-label">Pengaturan Model</span>
         </button>
       </nav>
 
@@ -102,9 +102,9 @@
       </div>
 
       <div class="sidebar-footer">
-        <div id="cliStatusPill" class="cli-status" title="Status koneksi Antigravity CLI">
+        <div id="cliStatusPill" class="cli-status" title="Status engine AgyDeck">
           <span class="status-dot" aria-hidden="true"></span>
-          <span id="cliStatusText" class="nav-label">Memeriksa CLI...</span>
+          <span id="cliStatusText" class="nav-label">Memeriksa Engine...</span>
         </div>
         <button
           id="themeToggleBtn"
@@ -151,7 +151,7 @@
           </button>
           <div class="topbar-title-wrap">
             <h1 id="pageTitle" class="page-title">Chat Console</h1>
-            <span id="pageSubtitle" class="page-subtitle">Antigravity CLI Streaming Interface</span>
+            <span id="pageSubtitle" class="page-subtitle">AgyDeck AI Streaming Interface</span>
           </div>
         </div>
 
@@ -162,8 +162,8 @@
               id="modelInput"
               type="text"
               class="compact-input"
-              placeholder="Model default CLI"
-              title="Kosongkan untuk memakai model default agy"
+              placeholder="AgyDeck (Default)"
+              title="Kosongkan untuk memakai model default AgyDeck"
             />
           </div>
           <div class="control-group">
@@ -208,8 +208,8 @@
             <div class="empty-header">
               <h2>Siap menjalankan perintah di server Anda</h2>
               <p>
-                Setiap pesan dikirim langsung ke <code>agy -p --output-format stream-json</code>
-                dan riwayat sesi tersimpan otomatis di SQLite lokal.
+                Tulis perintah atau pertanyaan untuk <strong>AgyDeck</strong>.
+                Respons mengalir secara real-time dan seluruh riwayat sesi tersimpan otomatis di server Anda.
               </p>
             </div>
             <div class="prompt-starters">
@@ -233,12 +233,12 @@
 
         <form id="chatForm" class="composer-wrap">
           <div class="composer-box">
-            <label for="promptInput" class="sr-only">Tulis pesan untuk Antigravity</label>
+            <label for="promptInput" class="sr-only">Tulis pesan untuk AgyDeck</label>
             <textarea
               id="promptInput"
               class="composer-input"
               rows="1"
-              placeholder="Tulis prompt untuk Antigravity CLI... (Enter kirim, Shift+Enter baris baru)"
+              placeholder="Tulis prompt untuk AgyDeck... (Enter kirim, Shift+Enter baris baru)"
             ></textarea>
             <div class="composer-actions">
               <button id="stopBtn" class="btn-danger" type="button" hidden>
@@ -265,7 +265,7 @@
             </div>
             <div class="section-actions">
               <button id="refreshStatusBtn" class="btn-subtle" type="button">Muat Ulang</button>
-              <button id="healthcheckBtn" class="btn-primary" type="button">Uji Koneksi CLI</button>
+              <button id="healthcheckBtn" class="btn-primary" type="button">Uji Koneksi Engine</button>
             </div>
           </div>
 
@@ -303,8 +303,8 @@
               <dl class="kv-list">
                 <div class="kv-row"><dt>Sistem Operasi</dt><dd id="infoOs">-</dd></div>
                 <div class="kv-row"><dt>Python</dt><dd id="infoPython">-</dd></div>
-                <div class="kv-row"><dt>Binary CLI</dt><dd id="infoCliBin">-</dd></div>
-                <div class="kv-row"><dt>Versi CLI</dt><dd id="infoCliVer">-</dd></div>
+                <div class="kv-row"><dt>Engine Path</dt><dd id="infoCliBin">-</dd></div>
+                <div class="kv-row"><dt>Versi Engine</dt><dd id="infoCliVer">-</dd></div>
                 <div class="kv-row"><dt>Workspace Aktif</dt><dd id="infoWorkspace">-</dd></div>
                 <div class="kv-row"><dt>Proteksi Token</dt><dd id="infoAuth">-</dd></div>
               </dl>
@@ -330,22 +330,22 @@
         <div class="dashboard-content settings-container">
           <div class="section-head">
             <div>
-              <h2>Pengaturan Default CLI</h2>
-              <p>Konfigurasi ini disimpan di SQLite lokal dan dipakai setiap kali sesi baru dijalankan.</p>
+              <h2>Pengaturan Model AgyDeck</h2>
+              <p>Konfigurasi ini disimpan di database lokal dan dipakai setiap kali sesi baru dijalankan.</p>
             </div>
           </div>
 
           <form id="settingsForm" class="panel-card form-stack">
             <div class="field">
               <label for="setModel">Model Default (opsional)</label>
-              <input id="setModel" type="text" class="text-input" placeholder="Kosongkan untuk memakai default dari agy" />
-              <small>Contoh slug model bisa dilihat dengan menjalankan <code>agy models</code> di server.</small>
+              <input id="setModel" type="text" class="text-input" placeholder="Kosongkan untuk memakai model default AgyDeck" />
+              <small>Biarkan kosong untuk menggunakan profil model bawaan AgyDeck.</small>
             </div>
 
             <div class="field">
               <label for="setEffort">Reasoning Effort Default</label>
               <select id="setEffort" class="text-input">
-                <option value="">Default CLI</option>
+                <option value="">Default AgyDeck</option>
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
@@ -355,7 +355,7 @@
             <div class="field">
               <label for="setWorkspace">Direktori Workspace</label>
               <input id="setWorkspace" type="text" class="text-input" placeholder="/home/agyuser/workspace" />
-              <small>Folder kerja tempat perintah <code>agy</code> dijalankan.</small>
+              <small>Folder kerja tempat AgyDeck membaca dan memproses file.</small>
             </div>
 
             <div class="field">
@@ -366,7 +366,7 @@
 
             <label class="checkbox-row" for="setSandbox">
               <input id="setSandbox" type="checkbox" />
-              <span>Aktifkan <code>--sandbox</code> secara default (direkomendasikan untuk keamanan server)</span>
+              <span>Aktifkan mode sandbox secara default (direkomendasikan untuk keamanan server)</span>
             </label>
 
             <div class="form-actions">

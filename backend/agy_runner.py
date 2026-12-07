@@ -83,8 +83,8 @@ class AgyRunner:
         if not binary:
             return {
                 "ok": False,
-                "mode": "cli",
-                "message": f"Antigravity CLI binary '{config.agy_bin}' was not found in PATH.",
+                "mode": "engine",
+                "message": f"AgyDeck engine binary '{config.agy_bin}' was not found in PATH.",
             }
         started = time.perf_counter()
         try:
@@ -107,21 +107,21 @@ class AgyRunner:
             if proc.returncode != 0:
                 return {
                     "ok": False,
-                    "mode": "cli",
+                    "mode": "engine",
                     "duration_seconds": elapsed,
                     "message": err_text or out_text or f"Exited with code {proc.returncode}",
                 }
             payload = json.loads(out_text) if out_text.startswith("{") else {"response": out_text}
             return {
                 "ok": payload.get("status", "SUCCESS") == "SUCCESS",
-                "mode": "cli",
+                "mode": "engine",
                 "duration_seconds": elapsed,
-                "message": (payload.get("response") or "Connected to Antigravity CLI.").strip(),
+                "message": (payload.get("response") or "Connected to AgyDeck Engine.").strip(),
             }
         except Exception as exc:
             return {
                 "ok": False,
-                "mode": "cli",
+                "mode": "engine",
                 "message": str(exc),
             }
 
@@ -146,8 +146,8 @@ class AgyRunner:
             yield {
                 "type": "error",
                 "error": (
-                    f"Antigravity CLI ('{config.agy_bin}') tidak ditemukan di PATH server. "
-                    "Install Antigravity CLI terlebih dahulu atau aktifkan AGYDECK_DEMO_MODE=true untuk pengujian UI."
+                    f"AgyDeck engine ('{config.agy_bin}') tidak ditemukan di PATH server. "
+                    "Pastikan AgyDeck engine sudah terpasang atau aktifkan AGYDECK_DEMO_MODE=true untuk pengujian UI."
                 ),
             }
             return
@@ -252,7 +252,7 @@ class AgyRunner:
             if final_status == "ERROR" and not collected_text:
                 yield {
                     "type": "error",
-                    "error": final_error or "Antigravity CLI returned an error.",
+                    "error": final_error or "AgyDeck engine returned an error.",
                     "status": final_status,
                     "duration_seconds": elapsed,
                 }
@@ -356,19 +356,15 @@ class AgyRunner:
         conv_id = agy_conversation_id or f"demo-{int(time.time())}"
         yield {
             "type": "thought",
-            "text": "Demo mode aktif: mensimulasikan streaming respons dari Antigravity CLI.\n",
+            "text": "Demo mode aktif: mensimulasikan streaming respons dari model AgyDeck.\n",
         }
         await asyncio.sleep(0.25)
 
         reply = (
             f"**AgyDeck Demo Mode** menerima prompt Anda:\n\n"
             f"> {prompt}\n\n"
-            "Saat dijalankan di server Linux dengan `agy` terpasang dan sudah login via SSH OAuth, "
-            "respons ini akan berasal langsung dari **Antigravity CLI (`agy -p --output-format stream-json`)**.\n\n"
-            "```bash\n"
-            "# Verifikasi di server Linux Anda:\n"
-            "agy -p \"Halo dari AgyDeck\" --output-format json\n"
-            "```"
+            "Saat dijalankan di server dengan AgyDeck Engine aktif, "
+            "respons ini akan berasal langsung dari **model AgyDeck** secara real-time."
         )
         words = reply.split(" ")
         for idx, word in enumerate(words):
@@ -380,7 +376,7 @@ class AgyRunner:
         yield {
             "type": "done",
             "content": reply,
-            "thoughts": "Demo mode aktif: mensimulasikan streaming respons dari Antigravity CLI.\n",
+            "thoughts": "Demo mode aktif: mensimulasikan streaming respons dari model AgyDeck.\n",
             "tool_events": [],
             "conversation_id": conv_id,
             "usage": {

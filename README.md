@@ -1,32 +1,25 @@
 # AgyDeck
 
-Personal Web Dashboard untuk **Antigravity CLI (`agy`)** yang dirancang ringan untuk server Linux (sangat nyaman di spesifikasi 4 core / 4 GB RAM).
+Personal AI Web Dashboard bertenaga **model AgyDeck** yang dirancang ringan untuk server Linux (sangat nyaman di spesifikasi 4 core / 4 GB RAM).
 
 Antarmuka menggunakan kombinasi tipografi **Plus Jakarta Sans** (display, navigasi, metrik) dan **Inter** (teks percakapan & formulir), lengkap dengan tema gelap & terang, streaming real-time via SSE, penyimpanan riwayat sesi di SQLite, serta panel telemetri host Linux.
 
 ## Fitur Utama
 
-- **Chat Console Real-Time (SSE):** Memanggil `agy -p --output-format stream-json` secara non-interaktif dengan dukungan streaming teks, proses berpikir (*thoughts*), aktivitas tool, dan tombol **Hentikan** saat generasi berjalan.
-- **Manajemen Sesi di SQLite:** Buat sesi baru, cari sesi (`Ctrl+K`), ubah nama, hapus, dan ekspor percakapan ke Markdown (`.md`). Otomatis meneruskan `--conversation <id>` ke `agy`.
-- **Server & Runtime Telemetry:** Menampilkan data nyata dari host (CPU, RAM, Disk, OS, Python, status binary `agy`), total token tercatat, serta tombol **Uji Koneksi CLI**.
-- **Pengaturan CLI:** Atur default model, reasoning effort, direktori workspace, batas waktu, dan toggle `--sandbox`.
+- **Chat Console Real-Time (SSE):** Interaksi langsung dengan model AgyDeck secara streaming (teks, proses berpikir, aktivitas tool) dan tombol **Hentikan** saat generasi berjalan.
+- **Manajemen Sesi di SQLite:** Buat sesi baru, cari sesi (`Ctrl+K`), ubah nama, hapus, dan ekspor percakapan ke Markdown (`.md`).
+- **Server & Runtime Telemetry:** Menampilkan data nyata dari host (CPU, RAM, Disk, OS, Python, status AgyDeck Engine), total token tercatat, serta tombol **Uji Koneksi Engine**.
+- **Pengaturan Model:** Atur default model AgyDeck, reasoning effort, direktori workspace, batas waktu, dan mode sandbox.
 - **Proteksi Opsional:** Mendukung `AGYDECK_ACCESS_TOKEN` untuk mengunci akses dashboard dengan modal login.
-- **Demo Mode:** Set `AGYDECK_DEMO_MODE=true` di `.env` jika ingin menguji UI tanpa binary `agy`.
+- **Demo Mode:** Set `AGYDECK_DEMO_MODE=true` di `.env` jika ingin menguji antarmuka tanpa engine terpasang.
 
 ## Cara Menjalankan di Linux Server
 
-### 1. Siapkan Antigravity CLI (`agy`)
-Install Antigravity CLI sesuai dokumentasi resmi di https://antigravity.google/docs/getting-started, lalu lakukan login sekali lewat SSH:
+### 1. Siapkan AgyDeck Engine
+Pastikan binary engine (`agy`) sudah terpasang dan terautentikasi di server Anda, lalu verifikasi:
 
 ```bash
-agy
-```
-
-Saat dijalankan lewat SSH, `agy` otomatis masuk ke **Remote SSH OAuth flow**: buka URL yang ditampilkan di browser lokal Anda, login dengan akun Gemini Pro, lalu tempel kode otorisasi kembali ke terminal SSH.
-
-Uji apakah mode headless berjalan:
-```bash
-agy -p "Halo, balas OK saja." --output-format json
+agy --version
 ```
 
 ### 2. Clone & Install Dependensi
@@ -72,7 +65,7 @@ Buka `http://127.0.0.1:8420` di browser.
 ```text
 AGYDECK/
 ├── backend/
-│   ├── agy_runner.py   # Subprocess streaming runner & parser NDJSON untuk agy
+│   ├── agy_runner.py   # Streaming runner & parser NDJSON untuk AgyDeck Engine
 │   ├── config.py       # Konfigurasi environment (.env)
 │   ├── database.py     # Penyimpanan sesi, pesan, dan statistik SQLite
 │   └── main.py         # FastAPI endpoints & SSE streaming
