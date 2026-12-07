@@ -402,13 +402,12 @@
     const efforts = model ? model.efforts : ["low", "medium", "high"];
     const fallback = model ? model.default_effort : "medium";
     const chosen = efforts.includes(preferredEffort) ? preferredEffort : fallback;
-    const isTopbar = selectEl === el.effortSelect;
 
     selectEl.innerHTML = "";
     efforts.forEach((eff) => {
       const opt = document.createElement("option");
       opt.value = eff;
-      opt.textContent = isTopbar ? `Effort: ${formatEffortLabel(eff)}` : formatEffortLabel(eff);
+      opt.textContent = formatEffortLabel(eff);
       if (eff === chosen) opt.selected = true;
       selectEl.append(opt);
     });
