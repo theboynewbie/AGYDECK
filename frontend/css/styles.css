@@ -1010,6 +1010,14 @@ select:disabled {
   margin-left: auto;
 }
 
+.composer-icon-btn {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: var(--radius-md);
+}
+
 .composer-hint {
   max-width: 880px;
   margin: 6px auto 0;
