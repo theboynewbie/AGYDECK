@@ -454,9 +454,20 @@ select:disabled {
   color: var(--text-primary);
 }
 
+.mini-icon-btn.is-pinned {
+  color: var(--accent-text);
+}
+
 .mini-icon-btn.is-danger:hover {
   color: var(--danger-text);
   background: var(--danger-soft);
+}
+
+.pin-indicator {
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent-text);
+  vertical-align: -1px;
 }
 
 /* Sidebar Footer */

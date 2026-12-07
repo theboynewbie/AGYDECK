@@ -530,19 +530,52 @@
       selectBtn.type = "button";
       selectBtn.className = "session-select-btn";
       selectBtn.innerHTML = `<span class="session-title"></span><span class="session-meta"></span>`;
-      selectBtn.querySelector(".session-title").textContent = (s.pinned ? "[Pin] " : "") + s.title;
+      const titleSpan = selectBtn.querySelector(".session-title");
+      if (s.pinned) {
+        const pinMark = document.createElement("span");
+        pinMark.className = "pin-indicator";
+        pinMark.setAttribute("aria-label", "Disematkan");
+        pinMark.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 3a1 1 0 0 1 .7.3l4 4a1 1 0 0 1-.2 1.6l-3.6 1.8-.9 3.6a1 1 0 0 1-1.7.4L11 11.4l-5.3 5.3-1.4-1.4L9.6 10 6.3 6.7a1 1 0 0 1 .4-1.7l3.6-.9 1.8-3.6A1 1 0 0 1 13 0h.1a1 1 0 0 1 .6.3z"/></svg>';
+        titleSpan.append(pinMark, document.createTextNode(" " + s.title));
+      } else {
+        titleSpan.textContent = s.title;
+      }
       selectBtn.querySelector(".session-meta").textContent = `${s.message_count || 0} pesan`;
       selectBtn.addEventListener("click", () => selectSession(s.id));
 
       const actions = document.createElement("div");
       actions.className = "session-actions";
 
+      const pinBtn = document.createElement("button");
+      pinBtn.type = "button";
+      pinBtn.className = `mini-icon-btn${s.pinned ? " is-pinned" : ""}`;
+      pinBtn.setAttribute("aria-label", s.pinned ? `Lepas sematan ${s.title}` : `Sematkan ${s.title}`);
+      pinBtn.title = s.pinned ? "Lepas pin" : "Pin ke atas";
+      pinBtn.innerHTML = s.pinned
+        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 3a1 1 0 0 1 .7.3l4 4a1 1 0 0 1-.2 1.6l-3.6 1.8-.9 3.6a1 1 0 0 1-1.7.4L11 11.4l-5.3 5.3-1.4-1.4L9.6 10 6.3 6.7a1 1 0 0 1 .4-1.7l3.6-.9 1.8-3.6A1 1 0 0 1 13 0h.1a1 1 0 0 1 .6.3z"/></svg>'
+        : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path></svg>';
+      pinBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        try {
+          await apiFetch(`/api/sessions/${s.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pinned: !s.pinned }),
+          });
+          await loadSessions(el.sessionSearch.value);
+          showToast(s.pinned ? "Pin dilepas." : "Sesi disematkan ke atas.");
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+
       const renameBtn = document.createElement("button");
       renameBtn.type = "button";
       renameBtn.className = "mini-icon-btn";
       renameBtn.setAttribute("aria-label", `Ubah nama ${s.title}`);
       renameBtn.title = "Ubah nama";
-      renameBtn.textContent = "Aa";
+      renameBtn.innerHTML =
+        '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>';
       renameBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         state.renameTargetId = s.id;
@@ -556,7 +589,8 @@
       delBtn.className = "mini-icon-btn is-danger";
       delBtn.setAttribute("aria-label", `Hapus ${s.title}`);
       delBtn.title = "Hapus sesi";
-      delBtn.textContent = "×";
+      delBtn.innerHTML =
+        '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>';
       delBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
         if (!confirm(`Hapus sesi "${s.title}"?`)) return;
@@ -570,7 +604,7 @@
         }
       });
 
-      actions.append(renameBtn, delBtn);
+      actions.append(pinBtn, renameBtn, delBtn);
       row.append(selectBtn, actions);
       el.sessionList.append(row);
     });
