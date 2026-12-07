@@ -156,27 +156,12 @@
         </div>
 
         <div id="chatToolbar" class="topbar-controls">
-          <div class="control-group">
-            <label for="modelSelect" class="sr-only">Pilih Model AgyDeck</label>
-            <select id="modelSelect" class="compact-select model-select" title="Pilih model AgyDeck">
-              <option value="falcon">AgyDeck Falcon</option>
-            </select>
-          </div>
-          <div class="control-group">
-            <label for="effortSelect" class="sr-only">Reasoning effort</label>
-            <select id="effortSelect" class="compact-select" title="Tingkat penalaran">
-              <option value="low">Effort: Low</option>
-              <option value="medium" selected>Effort: Medium</option>
-              <option value="high">Effort: High</option>
-              <option value="xhigh">Effort: XHigh</option>
-            </select>
-          </div>
           <button
             id="sandboxToggleBtn"
             class="btn-subtle is-on"
             type="button"
             aria-pressed="true"
-            title="Jalankan agy dengan --sandbox"
+            title="Jalankan dalam mode sandbox"
           >
             Sandbox: ON
           </button>
@@ -236,13 +221,28 @@
               rows="1"
               placeholder="Tulis prompt untuk AgyDeck... (Enter kirim, Shift+Enter baris baru)"
             ></textarea>
-            <div class="composer-actions">
-              <button id="stopBtn" class="btn-danger" type="button" hidden>
-                Hentikan
-              </button>
-              <button id="sendBtn" class="btn-primary" type="submit">
-                Kirim
-              </button>
+            <div class="composer-toolbar">
+              <div class="composer-model-controls">
+                <label for="modelSelect" class="sr-only">Pilih Model AgyDeck</label>
+                <select id="modelSelect" class="composer-select model-select" title="Pilih model AgyDeck">
+                  <option value="falcon">AgyDeck Falcon</option>
+                </select>
+                <label for="effortSelect" class="sr-only">Tingkat penalaran</label>
+                <select id="effortSelect" class="composer-select" title="Tingkat penalaran">
+                  <option value="low">Effort: Low</option>
+                  <option value="medium" selected>Effort: Medium</option>
+                  <option value="high">Effort: High</option>
+                  <option value="xhigh">Effort: XHigh</option>
+                </select>
+              </div>
+              <div class="composer-actions">
+                <button id="stopBtn" class="btn-danger" type="button" hidden>
+                  Hentikan
+                </button>
+                <button id="sendBtn" class="btn-primary" type="submit">
+                  Kirim
+                </button>
+              </div>
             </div>
           </div>
           <div class="composer-hint">
