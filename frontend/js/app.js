@@ -703,8 +703,12 @@
     } catch (err) {
       if (err.name === "AbortError") {
         footer.textContent = "Dihentikan oleh pengguna.";
+        if (!accText.trim()) {
+          mdTarget.innerHTML = '<p class="metric-foot">Generasi dihentikan oleh pengguna.</p>';
+        }
       } else {
         assistantNode.classList.add("is-error");
+        footer.textContent = "Status: ERROR";
         mdTarget.innerHTML = renderMarkdown(`**Gagal:** ${err.message}`);
       }
     } finally {
