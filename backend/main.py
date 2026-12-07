@@ -1,32 +1,77 @@
 import json
 import os
 import platform
+import secrets
+import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any
 
 import psutil
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .agy_runner import runner
+from .auth import create_session_token, decode_session_token, verify_password
 from .config import config
 from .database import db
 from .models_catalog import DEFAULT_MODEL_ID, get_public_models, normalize_model_id, resolve_engine_model
 
-app = FastAPI(title="AgyDeck", version="1.0.0")
+app = FastAPI(title="AgyDeck", version="1.1.0")
+
+# In-memory short-lived OAuth state store (state -> expiry_timestamp)
+_OAUTH_STATES: dict[str, float] = {}
 
 
-# --- Auth helper ---
-def verify_auth(x_access_token: str | None = Header(default=None)) -> None:
-    if not config.access_token:
-        return
-    if x_access_token != config.access_token:
-        raise HTTPException(status_code=401, detail="Invalid or missing access token.")
+def _issue_token(user: dict[str, Any]) -> str:
+    return create_session_token(
+        payload={"sub": user["id"], "role": user["role"]},
+        secret=db.get_jwt_secret(),
+        ttl_seconds=config.token_ttl_hours * 3600,
+    )
+
+
+def get_current_user(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Silakan login terlebih dahulu.")
+    token = authorization.split(" ", 1)[1].strip()
+    payload = decode_session_token(token, db.get_jwt_secret())
+    if not payload or not payload.get("sub"):
+        raise HTTPException(status_code=401, detail="Sesi login telah berakhir. Silakan login ulang.")
+    user = db.get_user_by_id(str(payload["sub"]))
+    if not user:
+        raise HTTPException(status_code=401, detail="Akun tidak ditemukan.")
+    if not user.get("is_active", True):
+        raise HTTPException(status_code=403, detail="Akun Anda dinonaktifkan oleh admin.")
+    return user
+
+
+def require_admin(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Akses ditolak. Fitur ini khusus Admin.")
+    return user
 
 
 # --- Request schemas ---
+class RegisterRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=80)
+    email: str = Field(..., min_length=5, max_length=160)
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=160)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class AdminUserUpdate(BaseModel):
+    role: str | None = Field(default=None, pattern="^(admin|user)$")
+    is_active: bool | None = None
+
+
 class SessionCreate(BaseModel):
     title: str = "New Session"
     model: str = ""
@@ -56,41 +101,149 @@ class SettingsUpdate(BaseModel):
     workspace: str | None = None
 
 
-class AuthCheckRequest(BaseModel):
-    token: str = ""
-
-
 # --- Auth endpoints ---
-@app.get("/api/auth/status")
-async def auth_status() -> dict[str, Any]:
-    return {"auth_required": bool(config.access_token)}
+@app.get("/api/auth/config")
+async def auth_config() -> dict[str, Any]:
+    return {
+        "google_enabled": bool(config.google_client_id and config.google_client_secret),
+    }
 
 
-@app.post("/api/auth/verify")
-async def auth_verify(body: AuthCheckRequest) -> dict[str, Any]:
-    if not config.access_token:
-        return {"ok": True}
-    if body.token.strip() != config.access_token:
-        raise HTTPException(status_code=401, detail="Access token tidak valid.")
-    return {"ok": True}
+@app.post("/api/auth/register")
+async def auth_register(body: RegisterRequest) -> dict[str, Any]:
+    email = body.email.strip().lower()
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Format email tidak valid.")
+    if db.get_user_by_email(email):
+        raise HTTPException(status_code=409, detail="Email sudah terdaftar. Silakan masuk.")
+    # Always register as standard 'user' (never admin)
+    user = db.create_user(email=email, name=body.name, password=body.password, role="user")
+    return {"token": _issue_token(user), "user": user}
 
 
-# --- Masked models catalog ---
-@app.get("/api/models", dependencies=[Depends(verify_auth)])
-async def list_models() -> dict[str, Any]:
+@app.post("/api/auth/login")
+async def auth_login(body: LoginRequest) -> dict[str, Any]:
+    user_record = db.get_user_by_email(body.email, include_secret=True)
+    if not user_record or not verify_password(body.password, user_record.get("password_hash", "")):
+        raise HTTPException(status_code=401, detail="Email atau kata sandi salah.")
+    if not user_record.get("is_active", True):
+        raise HTTPException(status_code=403, detail="Akun Anda dinonaktifkan oleh admin.")
+    user = db.get_user_by_id(user_record["id"])
+    assert user is not None
+    return {"token": _issue_token(user), "user": user}
+
+
+@app.get("/api/auth/me")
+async def auth_me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    return {"user": user}
+
+
+@app.get("/api/auth/google/login")
+async def google_login() -> RedirectResponse:
+    if not (config.google_client_id and config.google_client_secret):
+        raise HTTPException(
+            status_code=503,
+            detail="Google Sign-In belum dikonfigurasi. Isi GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET di .env.",
+        )
+    # Purge expired states
+    now = time.time()
+    for k in [s for s, exp in _OAUTH_STATES.items() if exp < now]:
+        _OAUTH_STATES.pop(k, None)
+
+    state = secrets.token_urlsafe(24)
+    _OAUTH_STATES[state] = now + 600
+    redirect_uri = f"{config.public_url}/api/auth/google/callback"
+    params = urllib.parse.urlencode(
+        {
+            "client_id": config.google_client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "prompt": "select_account",
+        }
+    )
+    return RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{params}")
+
+
+@app.get("/api/auth/google/callback")
+async def google_callback(code: str = "", state: str = "", error: str = "") -> RedirectResponse:
+    if error or not code:
+        return RedirectResponse(url="/#auth_error=Login+Google+dibatalkan")
+    exp = _OAUTH_STATES.pop(state, None)
+    if not exp or exp < time.time():
+        return RedirectResponse(url="/#auth_error=Sesi+OAuth+kedaluwarsa")
+
+    redirect_uri = f"{config.public_url}/api/auth/google/callback"
+    try:
+        token_data = urllib.parse.urlencode(
+            {
+                "code": code,
+                "client_id": config.google_client_id,
+                "client_secret": config.google_client_secret,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            }
+        ).encode("utf-8")
+        token_req = urllib.request.Request(
+            "https://oauth2.googleapis.com/token",
+            data=token_data,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        with urllib.request.urlopen(token_req, timeout=15) as resp:
+            token_json = json.loads(resp.read().decode("utf-8"))
+
+        access_token = token_json.get("access_token")
+        if not access_token:
+            return RedirectResponse(url="/#auth_error=Gagal+mendapatkan+token+Google")
+
+        info_req = urllib.request.Request(
+            "https://www.googleapis.com/oauth2/v3/userinfo",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        with urllib.request.urlopen(info_req, timeout=15) as resp:
+            profile = json.loads(resp.read().decode("utf-8"))
+
+        sub = str(profile.get("sub") or "")
+        email = str(profile.get("email") or "").strip().lower()
+        name = str(profile.get("name") or email.split("@")[0])
+        if not sub or not email:
+            return RedirectResponse(url="/#auth_error=Profil+Google+tidak+lengkap")
+
+        user = db.upsert_google_user(google_sub=sub, email=email, name=name)
+        if not user.get("is_active", True):
+            return RedirectResponse(url="/#auth_error=Akun+Anda+dinonaktifkan+oleh+admin")
+
+        session_token = _issue_token(user)
+        return RedirectResponse(url=f"/#google_token={urllib.parse.quote(session_token)}")
+    except Exception:
+        return RedirectResponse(url="/#auth_error=Gagal+memproses+login+Google")
+
+
+# --- Masked models catalog (all authenticated users) ---
+@app.get("/api/models")
+async def list_models(_user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     return {"default_model": DEFAULT_MODEL_ID, "models": get_public_models()}
 
 
-# --- Session endpoints ---
-@app.get("/api/sessions", dependencies=[Depends(verify_auth)])
-async def list_sessions(q: str = Query(default="")) -> dict[str, Any]:
-    return {"sessions": db.list_sessions(q)}
+# --- Session endpoints (scoped to current user) ---
+@app.get("/api/sessions")
+async def list_sessions(
+    q: str = Query(default=""),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    return {"sessions": db.list_sessions(user_id=user["id"], query=q)}
 
 
-@app.post("/api/sessions", dependencies=[Depends(verify_auth)])
-async def create_session(body: SessionCreate) -> dict[str, Any]:
+@app.post("/api/sessions")
+async def create_session(
+    body: SessionCreate,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
     settings = db.get_settings()
     session = db.create_session(
+        user_id=user["id"],
         title=body.title,
         model=body.model or settings["default_model"],
         effort=body.effort or settings["default_effort"],
@@ -98,10 +251,15 @@ async def create_session(body: SessionCreate) -> dict[str, Any]:
     return {"session": session}
 
 
-@app.patch("/api/sessions/{session_id}", dependencies=[Depends(verify_auth)])
-async def update_session(session_id: str, body: SessionUpdate) -> dict[str, Any]:
+@app.patch("/api/sessions/{session_id}")
+async def update_session(
+    session_id: str,
+    body: SessionUpdate,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
     updated = db.update_session(
         session_id=session_id,
+        user_id=user["id"],
         title=body.title,
         pinned=body.pinned,
         model=body.model,
@@ -112,26 +270,36 @@ async def update_session(session_id: str, body: SessionUpdate) -> dict[str, Any]
     return {"session": updated}
 
 
-@app.delete("/api/sessions/{session_id}", dependencies=[Depends(verify_auth)])
-async def delete_session(session_id: str) -> dict[str, Any]:
-    await runner.stop_session(session_id)
-    deleted = db.delete_session(session_id)
-    if not deleted:
+@app.delete("/api/sessions/{session_id}")
+async def delete_session(
+    session_id: str,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    existing = db.get_session(session_id, user_id=user["id"])
+    if not existing:
         raise HTTPException(status_code=404, detail="Session not found.")
+    await runner.stop_session(session_id)
+    db.delete_session(session_id, user_id=user["id"])
     return {"deleted": True}
 
 
-@app.get("/api/sessions/{session_id}/messages", dependencies=[Depends(verify_auth)])
-async def get_session_messages(session_id: str) -> dict[str, Any]:
-    session = db.get_session(session_id)
+@app.get("/api/sessions/{session_id}/messages")
+async def get_session_messages(
+    session_id: str,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    session = db.get_session(session_id, user_id=user["id"])
     if not session:
         raise HTTPException(status_code=404, detail="Session not found.")
     return {"session": session, "messages": db.list_messages(session_id)}
 
 
-@app.get("/api/sessions/{session_id}/export", dependencies=[Depends(verify_auth)])
-async def export_session(session_id: str) -> PlainTextResponse:
-    session = db.get_session(session_id)
+@app.get("/api/sessions/{session_id}/export")
+async def export_session(
+    session_id: str,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> PlainTextResponse:
+    session = db.get_session(session_id, user_id=user["id"])
     if not session:
         raise HTTPException(status_code=404, detail="Session not found.")
     messages = db.list_messages(session_id)
@@ -150,25 +318,29 @@ async def export_session(session_id: str) -> PlainTextResponse:
     )
 
 
-# --- Chat streaming endpoint ---
+# --- Chat streaming endpoint (all authenticated users) ---
 def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-@app.post("/api/chat/stream", dependencies=[Depends(verify_auth)])
-async def chat_stream(body: ChatStreamRequest) -> StreamingResponse:
+@app.post("/api/chat/stream")
+async def chat_stream(
+    body: ChatStreamRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> StreamingResponse:
     settings = db.get_settings()
     prompt = body.prompt.strip()
     if not prompt:
         raise HTTPException(status_code=400, detail="Prompt tidak boleh kosong.")
 
     if body.session_id:
-        session = db.get_session(body.session_id)
+        session = db.get_session(body.session_id, user_id=user["id"])
         if not session:
             raise HTTPException(status_code=404, detail="Session not found.")
     else:
         auto_title = prompt.splitlines()[0][:54].strip() or "New Session"
         session = db.create_session(
+            user_id=user["id"],
             title=auto_title,
             model=body.model or settings["default_model"],
             effort=body.effort or settings["default_effort"],
@@ -178,14 +350,20 @@ async def chat_stream(body: ChatStreamRequest) -> StreamingResponse:
     if session["title"] == "New Session":
         auto_title = prompt.splitlines()[0][:54].strip()
         if auto_title:
-            session = db.update_session(session_id, title=auto_title) or session
+            session = db.update_session(session_id, user_id=user["id"], title=auto_title) or session
 
     model_alias = normalize_model_id(
         body.model if body.model != "" else (session["model"] or settings["default_model"] or DEFAULT_MODEL_ID)
     )
     effort = body.effort if body.effort != "" else (session["effort"] or settings["default_effort"] or "medium")
     engine_model, engine_effort = resolve_engine_model(model_alias, effort)
-    sandbox = settings["sandbox"] if body.sandbox is None else body.sandbox
+
+    # Only admins can override sandbox; standard users always use server default (sandbox enforced)
+    if user.get("role") == "admin" and body.sandbox is not None:
+        sandbox = body.sandbox
+    else:
+        sandbox = bool(settings["sandbox"])
+
     timeout_seconds = int(settings.get("timeout_seconds") or 300)
     workspace = Path(str(settings.get("workspace") or config.workspace)).resolve()
 
@@ -230,6 +408,7 @@ async def chat_stream(body: ChatStreamRequest) -> StreamingResponse:
                     if new_conv_id:
                         db.update_session(
                             session_id,
+                            user_id=user["id"],
                             agy_conversation_id=new_conv_id,
                             model=model_alias,
                             effort=effort,
@@ -244,7 +423,7 @@ async def chat_stream(body: ChatStreamRequest) -> StreamingResponse:
                         duration_seconds=float(ev.get("duration_seconds") or 0.0),
                         status=ev.get("status") or "SUCCESS",
                     )
-                    updated_session = db.get_session(session_id)
+                    updated_session = db.get_session(session_id, user_id=user["id"])
                     yield _sse(
                         "done",
                         {
@@ -264,20 +443,29 @@ async def chat_stream(body: ChatStreamRequest) -> StreamingResponse:
     )
 
 
-@app.post("/api/chat/{session_id}/stop", dependencies=[Depends(verify_auth)])
-async def stop_chat(session_id: str) -> dict[str, Any]:
+@app.post("/api/chat/{session_id}/stop")
+async def stop_chat(
+    session_id: str,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    existing = db.get_session(session_id, user_id=user["id"])
+    if not existing:
+        raise HTTPException(status_code=404, detail="Session not found.")
     stopped = await runner.stop_session(session_id)
     return {"stopped": stopped}
 
 
-# --- Settings endpoints ---
-@app.get("/api/settings", dependencies=[Depends(verify_auth)])
-async def get_settings() -> dict[str, Any]:
+# --- Admin-only: Settings, Telemetry, User Management ---
+@app.get("/api/settings")
+async def get_settings(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     return {"settings": db.get_settings()}
 
 
-@app.put("/api/settings", dependencies=[Depends(verify_auth)])
-async def put_settings(body: SettingsUpdate) -> dict[str, Any]:
+@app.put("/api/settings")
+async def put_settings(
+    body: SettingsUpdate,
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
     updates = {k: v for k, v in body.model_dump().items() if v is not None}
     if "workspace" in updates:
         ws_path = Path(updates["workspace"]).expanduser().resolve()
@@ -286,9 +474,8 @@ async def put_settings(body: SettingsUpdate) -> dict[str, Any]:
     return {"settings": db.update_settings(updates)}
 
 
-# --- Real system & runtime telemetry ---
-@app.get("/api/system/status", dependencies=[Depends(verify_auth)])
-async def system_status() -> dict[str, Any]:
+@app.get("/api/system/status")
+async def system_status(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     mem = psutil.virtual_memory()
     settings = db.get_settings()
     ws = Path(str(settings["workspace"]))
@@ -314,16 +501,35 @@ async def system_status() -> dict[str, Any]:
         "cli": cli_info,
         "usage": usage_stats,
         "workspace": str(ws),
-        "auth_enabled": bool(config.access_token),
+        "auth_enabled": True,
     }
 
 
-@app.post("/api/system/healthcheck", dependencies=[Depends(verify_auth)])
-async def system_healthcheck() -> dict[str, Any]:
+@app.post("/api/system/healthcheck")
+async def system_healthcheck(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     settings = db.get_settings()
     ws = Path(str(settings["workspace"])).resolve()
     ws.mkdir(parents=True, exist_ok=True)
     return await runner.run_healthcheck(ws)
+
+
+@app.get("/api/admin/users")
+async def admin_list_users(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    return {"users": db.list_users()}
+
+
+@app.patch("/api/admin/users/{user_id}")
+async def admin_update_user(
+    user_id: str,
+    body: AdminUserUpdate,
+    admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    if user_id == admin["id"] and (body.role == "user" or body.is_active is False):
+        raise HTTPException(status_code=400, detail="Anda tidak bisa menurunkan role atau menonaktifkan akun sendiri.")
+    updated = db.update_user_admin(user_id=user_id, role=body.role, is_active=body.is_active)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
+    return {"user": updated}
 
 
 # --- Frontend static serving ---

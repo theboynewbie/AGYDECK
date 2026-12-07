@@ -1,4 +1,5 @@
 import json
+import secrets
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -6,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .auth import hash_password
 from .config import config
 
 
@@ -13,11 +15,21 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _public_user(row: sqlite3.Row | dict[str, Any] | None) -> dict[str, Any] | None:
+    if not row:
+        return None
+    d = dict(row)
+    d.pop("password_hash", None)
+    d["is_active"] = bool(d.get("is_active", 1))
+    return d
+
+
 class Database:
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
+        self._ensure_admin_seed()
 
     @contextmanager
     def _conn(self):
@@ -37,15 +49,28 @@ class Database:
         with self._conn() as conn:
             conn.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS users (
+                    id TEXT PRIMARY KEY,
+                    email TEXT NOT NULL UNIQUE,
+                    name TEXT NOT NULL,
+                    password_hash TEXT DEFAULT '',
+                    google_sub TEXT UNIQUE,
+                    role TEXT NOT NULL DEFAULT 'user',
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS sessions (
                     id TEXT PRIMARY KEY,
+                    user_id TEXT,
                     title TEXT NOT NULL,
                     agy_conversation_id TEXT,
                     model TEXT DEFAULT '',
                     effort TEXT DEFAULT '',
                     pinned INTEGER DEFAULT 0,
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
                 );
 
                 CREATE TABLE IF NOT EXISTS messages (
@@ -71,18 +96,177 @@ class Database:
                 ON messages(session_id, created_at);
                 """
             )
+            # Safe migration for existing databases without sessions.user_id
+            cols = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()}
+            if "user_id" not in cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN user_id TEXT")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id, updated_at)")
+
+    def _ensure_admin_seed(self) -> None:
+        if not config.admin_email or not config.admin_password:
+            return
+        existing = self.get_user_by_email(config.admin_email, include_secret=True)
+        if existing:
+            return
+        now = _utc_now()
+        admin_id = str(uuid.uuid4())
+        with self._conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO users (id, email, name, password_hash, google_sub, role, is_active, created_at)
+                VALUES (?, ?, ?, ?, NULL, 'admin', 1, ?)
+                """,
+                (
+                    admin_id,
+                    config.admin_email,
+                    config.admin_name or "Administrator",
+                    hash_password(config.admin_password),
+                    now,
+                ),
+            )
+            # Claim any legacy orphan sessions created before auth was enabled
+            conn.execute("UPDATE sessions SET user_id = ? WHERE user_id IS NULL", (admin_id,))
+
+    def get_jwt_secret(self) -> str:
+        if config.jwt_secret:
+            return config.jwt_secret
+        with self._conn() as conn:
+            row = conn.execute("SELECT value FROM app_settings WHERE key = '_jwt_secret'").fetchone()
+            if row:
+                try:
+                    return str(json.loads(row["value"]))
+                except json.JSONDecodeError:
+                    return str(row["value"])
+            generated = secrets.token_hex(32)
+            conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES ('_jwt_secret', ?)",
+                (json.dumps(generated),),
+            )
+            return generated
+
+    # --- Users ---
+    def get_user_by_id(self, user_id: str) -> dict[str, Any] | None:
+        with self._conn() as conn:
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return _public_user(row)
+
+    def get_user_by_email(self, email: str, include_secret: bool = False) -> dict[str, Any] | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE LOWER(email) = LOWER(?)",
+                (email.strip(),),
+            ).fetchone()
+        if not row:
+            return None
+        if include_secret:
+            d = dict(row)
+            d["is_active"] = bool(d.get("is_active", 1))
+            return d
+        return _public_user(row)
+
+    def create_user(
+        self,
+        email: str,
+        name: str,
+        password: str,
+        role: str = "user",
+    ) -> dict[str, Any]:
+        # Self-registration always passes role="user"
+        user_id = str(uuid.uuid4())
+        now = _utc_now()
+        clean_email = email.strip().lower()
+        clean_name = name.strip() or clean_email.split("@")[0]
+        with self._conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO users (id, email, name, password_hash, google_sub, role, is_active, created_at)
+                VALUES (?, ?, ?, ?, NULL, ?, 1, ?)
+                """,
+                (user_id, clean_email, clean_name, hash_password(password), role, now),
+            )
+        return self.get_user_by_id(user_id)  # type: ignore[return-value]
+
+    def upsert_google_user(self, google_sub: str, email: str, name: str) -> dict[str, Any]:
+        clean_email = email.strip().lower()
+        clean_name = name.strip() or clean_email.split("@")[0]
+        with self._conn() as conn:
+            row = conn.execute("SELECT * FROM users WHERE google_sub = ?", (google_sub,)).fetchone()
+            if row:
+                return _public_user(row)  # type: ignore[return-value]
+
+            existing_email = conn.execute(
+                "SELECT * FROM users WHERE LOWER(email) = LOWER(?)",
+                (clean_email,),
+            ).fetchone()
+            if existing_email:
+                conn.execute(
+                    "UPDATE users SET google_sub = ? WHERE id = ?",
+                    (google_sub, existing_email["id"]),
+                )
+                updated = conn.execute("SELECT * FROM users WHERE id = ?", (existing_email["id"],)).fetchone()
+                return _public_user(updated)  # type: ignore[return-value]
+
+            # Brand new Google registration -> always role='user'
+            user_id = str(uuid.uuid4())
+            now = _utc_now()
+            conn.execute(
+                """
+                INSERT INTO users (id, email, name, password_hash, google_sub, role, is_active, created_at)
+                VALUES (?, ?, ?, '', ?, 'user', 1, ?)
+                """,
+                (user_id, clean_email, clean_name, google_sub, now),
+            )
+            created = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            return _public_user(created)  # type: ignore[return-value]
+
+    def list_users(self) -> list[dict[str, Any]]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT u.id, u.email, u.name, u.google_sub, u.role, u.is_active, u.created_at,
+                       (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id) AS session_count
+                FROM users u
+                ORDER BY CASE u.role WHEN 'admin' THEN 0 ELSE 1 END, u.created_at DESC
+                """
+            ).fetchall()
+        result: list[dict[str, Any]] = []
+        for r in rows:
+            item = dict(r)
+            item["is_active"] = bool(item["is_active"])
+            item["auth_provider"] = "Google" if item.get("google_sub") else "Email"
+            item.pop("google_sub", None)
+            result.append(item)
+        return result
+
+    def update_user_admin(
+        self,
+        user_id: str,
+        role: str | None = None,
+        is_active: bool | None = None,
+    ) -> dict[str, Any] | None:
+        existing = self.get_user_by_id(user_id)
+        if not existing:
+            return None
+        new_role = role if role in {"admin", "user"} else existing["role"]
+        new_active = int(is_active) if is_active is not None else int(existing["is_active"])
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE users SET role = ?, is_active = ? WHERE id = ?",
+                (new_role, new_active, user_id),
+            )
+        return self.get_user_by_id(user_id)
 
     # --- Settings ---
     def get_settings(self) -> dict[str, Any]:
         defaults: dict[str, Any] = {
-            "default_model": "",
-            "default_effort": "",
+            "default_model": "falcon",
+            "default_effort": "medium",
             "sandbox": config.sandbox,
             "timeout_seconds": config.timeout_seconds,
             "workspace": str(config.workspace),
         }
         with self._conn() as conn:
-            rows = conn.execute("SELECT key, value FROM app_settings").fetchall()
+            rows = conn.execute("SELECT key, value FROM app_settings WHERE key NOT LIKE '\\_%' ESCAPE '\\'").fetchall()
         for row in rows:
             try:
                 defaults[row["key"]] = json.loads(row["value"])
@@ -106,8 +290,8 @@ class Database:
                 )
         return self.get_settings()
 
-    # --- Sessions ---
-    def list_sessions(self, query: str = "") -> list[dict[str, Any]]:
+    # --- Sessions (scoped per user_id) ---
+    def list_sessions(self, user_id: str, query: str = "") -> list[dict[str, Any]]:
         with self._conn() as conn:
             if query.strip():
                 like = f"%{query.strip()}%"
@@ -116,10 +300,10 @@ class Database:
                     SELECT s.*,
                            (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
                     FROM sessions s
-                    WHERE s.title LIKE ?
+                    WHERE s.user_id = ? AND s.title LIKE ?
                     ORDER BY s.pinned DESC, s.updated_at DESC
                     """,
-                    (like,),
+                    (user_id, like),
                 ).fetchall()
             else:
                 rows = conn.execute(
@@ -127,26 +311,40 @@ class Database:
                     SELECT s.*,
                            (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
                     FROM sessions s
+                    WHERE s.user_id = ?
                     ORDER BY s.pinned DESC, s.updated_at DESC
-                    """
+                    """,
+                    (user_id,),
                 ).fetchall()
         return [dict(r) for r in rows]
 
-    def get_session(self, session_id: str) -> dict[str, Any] | None:
+    def get_session(self, session_id: str, user_id: str | None = None) -> dict[str, Any] | None:
         with self._conn() as conn:
-            row = conn.execute(
-                """
-                SELECT s.*,
-                       (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
-                FROM sessions s
-                WHERE s.id = ?
-                """,
-                (session_id,),
-            ).fetchone()
+            if user_id is not None:
+                row = conn.execute(
+                    """
+                    SELECT s.*,
+                           (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
+                    FROM sessions s
+                    WHERE s.id = ? AND s.user_id = ?
+                    """,
+                    (session_id, user_id),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT s.*,
+                           (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
+                    FROM sessions s
+                    WHERE s.id = ?
+                    """,
+                    (session_id,),
+                ).fetchone()
         return dict(row) if row else None
 
     def create_session(
         self,
+        user_id: str,
         title: str = "New Session",
         model: str = "",
         effort: str = "",
@@ -156,23 +354,24 @@ class Database:
         with self._conn() as conn:
             conn.execute(
                 """
-                INSERT INTO sessions (id, title, agy_conversation_id, model, effort, pinned, created_at, updated_at)
-                VALUES (?, ?, NULL, ?, ?, 0, ?, ?)
+                INSERT INTO sessions (id, user_id, title, agy_conversation_id, model, effort, pinned, created_at, updated_at)
+                VALUES (?, ?, ?, NULL, ?, ?, 0, ?, ?)
                 """,
-                (session_id, title.strip() or "New Session", model, effort, now, now),
+                (session_id, user_id, title.strip() or "New Session", model, effort, now, now),
             )
-        return self.get_session(session_id)  # type: ignore[return-value]
+        return self.get_session(session_id, user_id=user_id)  # type: ignore[return-value]
 
     def update_session(
         self,
         session_id: str,
+        user_id: str | None = None,
         title: str | None = None,
         pinned: bool | None = None,
         model: str | None = None,
         effort: str | None = None,
         agy_conversation_id: str | None = None,
     ) -> dict[str, Any] | None:
-        existing = self.get_session(session_id)
+        existing = self.get_session(session_id, user_id=user_id)
         if not existing:
             return None
         new_title = title.strip() if title is not None else existing["title"]
@@ -193,11 +392,11 @@ class Database:
                 """,
                 (new_title, new_pinned, new_model, new_effort, new_conv, _utc_now(), session_id),
             )
-        return self.get_session(session_id)
+        return self.get_session(session_id, user_id=user_id)
 
-    def delete_session(self, session_id: str) -> bool:
+    def delete_session(self, session_id: str, user_id: str) -> bool:
         with self._conn() as conn:
-            cur = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+            cur = conn.execute("DELETE FROM sessions WHERE id = ? AND user_id = ?", (session_id, user_id))
         return cur.rowcount > 0
 
     # --- Messages ---
@@ -281,6 +480,7 @@ class Database:
     # --- Real usage summary ---
     def get_usage_stats(self) -> dict[str, Any]:
         with self._conn() as conn:
+            users_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
             sessions_count = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
             messages_count = conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
             rows = conn.execute(
@@ -307,6 +507,7 @@ class Database:
 
         avg_duration = round(total_duration / assistant_turns, 2) if assistant_turns else 0.0
         return {
+            "users_count": users_count,
             "sessions_count": sessions_count,
             "messages_count": messages_count,
             "assistant_turns": assistant_turns,

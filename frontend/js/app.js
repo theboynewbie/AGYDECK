@@ -1,6 +1,8 @@
 (() => {
   const state = {
-    token: localStorage.getItem("agydeck_token") || "",
+    token: localStorage.getItem("agydeck_auth_token") || "",
+    user: null,
+    googleEnabled: false,
     theme: localStorage.getItem("agydeck_theme") || "dark",
     view: "chat",
     models: [],
@@ -24,6 +26,9 @@
     sessionList: document.getElementById("sessionList"),
     cliStatusPill: document.getElementById("cliStatusPill"),
     cliStatusText: document.getElementById("cliStatusText"),
+    userNameText: document.getElementById("userNameText"),
+    userRoleBadge: document.getElementById("userRoleBadge"),
+    logoutBtn: document.getElementById("logoutBtn"),
     themeToggleBtn: document.getElementById("themeToggleBtn"),
     themeIconDark: document.getElementById("themeIconDark"),
     themeIconLight: document.getElementById("themeIconLight"),
@@ -40,6 +45,7 @@
       chat: document.getElementById("view-chat"),
       runtime: document.getElementById("view-runtime"),
       settings: document.getElementById("view-settings"),
+      users: document.getElementById("view-users"),
     },
 
     chatScroll: document.getElementById("chatScroll"),
@@ -64,10 +70,24 @@
     setSandbox: document.getElementById("setSandbox"),
     settingsFeedback: document.getElementById("settingsFeedback"),
 
+    refreshUsersBtn: document.getElementById("refreshUsersBtn"),
+    usersTableBody: document.getElementById("usersTableBody"),
+
     authModal: document.getElementById("authModal"),
-    authForm: document.getElementById("authForm"),
-    authTokenInput: document.getElementById("authTokenInput"),
-    authError: document.getElementById("authError"),
+    tabLoginBtn: document.getElementById("tabLoginBtn"),
+    tabRegisterBtn: document.getElementById("tabRegisterBtn"),
+    googleAuthBtn: document.getElementById("googleAuthBtn"),
+    loginForm: document.getElementById("loginForm"),
+    loginEmail: document.getElementById("loginEmail"),
+    loginPassword: document.getElementById("loginPassword"),
+    loginError: document.getElementById("loginError"),
+    loginSubmitBtn: document.getElementById("loginSubmitBtn"),
+    registerForm: document.getElementById("registerForm"),
+    regName: document.getElementById("regName"),
+    regEmail: document.getElementById("regEmail"),
+    regPassword: document.getElementById("regPassword"),
+    registerError: document.getElementById("registerError"),
+    registerSubmitBtn: document.getElementById("registerSubmitBtn"),
 
     renameModal: document.getElementById("renameModal"),
     renameForm: document.getElementById("renameForm"),
@@ -98,7 +118,7 @@
   function authHeaders(extra = {}) {
     const headers = { ...extra };
     if (state.token) {
-      headers["X-Access-Token"] = state.token;
+      headers["Authorization"] = `Bearer ${state.token}`;
     }
     return headers;
   }
@@ -109,8 +129,8 @@
       headers: authHeaders(options.headers || {}),
     });
     if (res.status === 401) {
-      openAuthModal();
-      throw new Error("Autentikasi diperlukan.");
+      handleUnauthorized();
+      throw new Error("Silakan masuk terlebih dahulu.");
     }
     if (!res.ok) {
       let detail = `HTTP ${res.status}`;
@@ -123,10 +143,48 @@
     return res;
   }
 
-  function openAuthModal() {
-    el.authError.hidden = true;
+  function handleUnauthorized() {
+    state.token = "";
+    state.user = null;
+    localStorage.removeItem("agydeck_auth_token");
+    openAuthModal("login");
+  }
+
+  function setAuthTab(mode) {
+    const isLogin = mode === "login";
+    el.tabLoginBtn.classList.toggle("is-active", isLogin);
+    el.tabLoginBtn.setAttribute("aria-selected", String(isLogin));
+    el.tabRegisterBtn.classList.toggle("is-active", !isLogin);
+    el.tabRegisterBtn.setAttribute("aria-selected", String(!isLogin));
+    el.loginForm.hidden = !isLogin;
+    el.registerForm.hidden = isLogin;
+    el.loginError.hidden = true;
+    el.registerError.hidden = true;
+  }
+
+  function openAuthModal(mode = "login", errorMessage = "") {
+    setAuthTab(mode);
     el.authModal.hidden = false;
-    el.authTokenInput.focus();
+    if (errorMessage) {
+      const targetErr = mode === "login" ? el.loginError : el.registerError;
+      targetErr.textContent = errorMessage;
+      targetErr.hidden = false;
+    }
+    (mode === "login" ? el.loginEmail : el.regName).focus();
+  }
+
+  function applyRoleUI(user) {
+    state.user = user;
+    const isAdmin = Boolean(user && user.role === "admin");
+    el.userNameText.textContent = user ? user.name : "-";
+    el.userRoleBadge.textContent = isAdmin ? "Admin" : "User";
+    el.userRoleBadge.classList.toggle("is-admin", isAdmin);
+    document.querySelectorAll(".admin-only").forEach((node) => {
+      node.hidden = !isAdmin;
+    });
+    if (!isAdmin && state.view !== "chat") {
+      switchView("chat");
+    }
   }
 
   function closeMobileDrawer() {
@@ -136,6 +194,10 @@
   }
 
   function switchView(viewName) {
+    if (viewName !== "chat" && (!state.user || state.user.role !== "admin")) {
+      showToast("Fitur ini khusus Admin.");
+      viewName = "chat";
+    }
     state.view = viewName;
     document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.view === viewName);
@@ -156,6 +218,10 @@
       el.pageTitle.textContent = "Pengaturan Model";
       el.pageSubtitle.textContent = "Default model AgyDeck, effort, sandbox, dan workspace";
       loadSettings();
+    } else if (viewName === "users") {
+      el.pageTitle.textContent = "Kelola Pengguna";
+      el.pageSubtitle.textContent = "Daftar akun terdaftar dan pengaturan hak akses";
+      loadUsers();
     }
     closeMobileDrawer();
   }
@@ -506,8 +572,8 @@
       });
 
       if (res.status === 401) {
-        openAuthModal();
-        throw new Error("Autentikasi diperlukan.");
+        handleUnauthorized();
+        throw new Error("Silakan login kembali.");
       }
       if (!res.ok) {
         const errText = await res.text();
@@ -686,6 +752,88 @@
     } catch (_) {}
   }
 
+  async function loadUsers() {
+    if (!state.user || state.user.role !== "admin") return;
+    el.usersTableBody.innerHTML = '<tr><td colspan="6" class="table-empty">Memuat daftar pengguna...</td></tr>';
+    try {
+      const res = await apiFetch("/api/admin/users");
+      const { users } = await res.json();
+      el.usersTableBody.innerHTML = "";
+      if (!users.length) {
+        el.usersTableBody.innerHTML = '<tr><td colspan="6" class="table-empty">Belum ada pengguna.</td></tr>';
+        return;
+      }
+      users.forEach((u) => {
+        const tr = document.createElement("tr");
+        const isSelf = state.user && u.id === state.user.id;
+        tr.innerHTML = `
+          <td>
+            <div class="table-user-cell">
+              <span class="table-user-name"></span>
+              <span class="table-user-email"></span>
+            </div>
+          </td>
+          <td></td>
+          <td><span class="role-badge ${u.role === "admin" ? "is-admin" : ""}"></span></td>
+          <td></td>
+          <td></td>
+          <td><div class="table-actions"></div></td>
+        `;
+        tr.querySelector(".table-user-name").textContent = u.name + (isSelf ? " (Anda)" : "");
+        tr.querySelector(".table-user-email").textContent = u.email;
+        tr.children[1].textContent = u.auth_provider || "Email";
+        tr.querySelector(".role-badge").textContent = u.role === "admin" ? "Admin" : "User";
+        tr.children[3].textContent = String(u.session_count || 0);
+        tr.children[4].textContent = u.is_active ? "Aktif" : "Nonaktif";
+
+        const actions = tr.querySelector(".table-actions");
+        if (!isSelf) {
+          const roleBtn = document.createElement("button");
+          roleBtn.type = "button";
+          roleBtn.className = "btn-subtle btn-xs";
+          roleBtn.textContent = u.role === "admin" ? "Jadikan User" : "Jadikan Admin";
+          roleBtn.addEventListener("click", async () => {
+            try {
+              await apiFetch(`/api/admin/users/${u.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ role: u.role === "admin" ? "user" : "admin" }),
+              });
+              showToast(`Role ${u.name} diperbarui.`);
+              loadUsers();
+            } catch (err) {
+              showToast(err.message);
+            }
+          });
+
+          const statusBtn = document.createElement("button");
+          statusBtn.type = "button";
+          statusBtn.className = u.is_active ? "btn-danger btn-xs" : "btn-primary btn-xs";
+          statusBtn.textContent = u.is_active ? "Nonaktifkan" : "Aktifkan";
+          statusBtn.addEventListener("click", async () => {
+            try {
+              await apiFetch(`/api/admin/users/${u.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ is_active: !u.is_active }),
+              });
+              showToast(`Status ${u.name} diperbarui.`);
+              loadUsers();
+            } catch (err) {
+              showToast(err.message);
+            }
+          });
+          actions.append(roleBtn, statusBtn);
+        } else {
+          actions.textContent = "-";
+        }
+        el.usersTableBody.append(tr);
+      });
+    } catch (err) {
+      el.usersTableBody.innerHTML = `<tr><td colspan="6" class="table-empty">${err.message}</td></tr>`;
+    }
+  }
+
   function autoResizeTextarea() {
     el.promptInput.style.height = "auto";
     el.promptInput.style.height = `${Math.min(180, el.promptInput.scrollHeight)}px`;
@@ -848,24 +996,86 @@
     }
   });
 
-  el.authForm.addEventListener("submit", async (e) => {
+  el.refreshUsersBtn.addEventListener("click", loadUsers);
+
+  el.logoutBtn.addEventListener("click", () => {
+    state.activeSessionId = null;
+    state.activeSession = null;
+    state.sessions = [];
+    el.messageList.innerHTML = "";
+    el.sessionList.innerHTML = "";
+    handleUnauthorized();
+    showToast("Anda telah keluar.");
+  });
+
+  el.tabLoginBtn.addEventListener("click", () => setAuthTab("login"));
+  el.tabRegisterBtn.addEventListener("click", () => setAuthTab("register"));
+
+  el.googleAuthBtn.addEventListener("click", () => {
+    if (!state.googleEnabled) {
+      const targetErr = el.loginForm.hidden ? el.registerError : el.loginError;
+      targetErr.textContent = "Google Sign-In belum aktif di server. Isi GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET di file .env.";
+      targetErr.hidden = false;
+      return;
+    }
+    window.location.href = "/api/auth/google/login";
+  });
+
+  el.loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const token = el.authTokenInput.value.trim();
-    el.authError.hidden = true;
+    el.loginError.hidden = true;
+    el.loginSubmitBtn.disabled = true;
     try {
-      const res = await fetch("/api/auth/verify", {
+      const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token }),
+        body: JSON.stringify({
+          email: el.loginEmail.value.trim(),
+          password: el.loginPassword.value,
+        }),
       });
-      if (!res.ok) throw new Error("Access token salah.");
-      state.token = token;
-      localStorage.setItem("agydeck_token", token);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Gagal masuk.");
+      state.token = data.token;
+      localStorage.setItem("agydeck_auth_token", data.token);
       el.authModal.hidden = true;
-      await bootstrap();
+      el.loginPassword.value = "";
+      await initAuthenticatedApp(data.user);
     } catch (err) {
-      el.authError.textContent = err.message;
-      el.authError.hidden = false;
+      el.loginError.textContent = err.message;
+      el.loginError.hidden = false;
+    } finally {
+      el.loginSubmitBtn.disabled = false;
+    }
+  });
+
+  el.registerForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.registerError.hidden = true;
+    el.registerSubmitBtn.disabled = true;
+    try {
+      const res = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: el.regName.value.trim(),
+          email: el.regEmail.value.trim(),
+          password: el.regPassword.value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Gagal mendaftar.");
+      state.token = data.token;
+      localStorage.setItem("agydeck_auth_token", data.token);
+      el.authModal.hidden = true;
+      el.regPassword.value = "";
+      showToast("Akun berhasil dibuat sebagai User.");
+      await initAuthenticatedApp(data.user);
+    } catch (err) {
+      el.registerError.textContent = err.message;
+      el.registerError.hidden = false;
+    } finally {
+      el.registerSubmitBtn.disabled = false;
     }
   });
 
@@ -906,16 +1116,53 @@
     }
   });
 
+  async function initAuthenticatedApp(user) {
+    applyRoleUI(user);
+    switchView("chat");
+    await loadModels();
+    const tasks = [loadSessions()];
+    if (user.role === "admin") {
+      tasks.push(loadSettings(), loadSystemStatus());
+    }
+    await Promise.all(tasks);
+  }
+
   async function bootstrap() {
     applyTheme(state.theme);
-    const authRes = await fetch("/api/auth/status");
-    const authInfo = await authRes.json();
-    if (authInfo.auth_required && !state.token) {
-      openAuthModal();
+
+    // Check Google OAuth redirect hash (#google_token=... or #auth_error=...)
+    let hashError = "";
+    if (window.location.hash) {
+      const params = new URLSearchParams(window.location.hash.slice(1));
+      if (params.get("google_token")) {
+        state.token = params.get("google_token");
+        localStorage.setItem("agydeck_auth_token", state.token);
+        history.replaceState(null, "", window.location.pathname);
+      } else if (params.get("auth_error")) {
+        hashError = params.get("auth_error");
+        history.replaceState(null, "", window.location.pathname);
+      }
+    }
+
+    try {
+      const cfgRes = await fetch("/api/auth/config");
+      const cfg = await cfgRes.json();
+      state.googleEnabled = Boolean(cfg.google_enabled);
+    } catch (_) {}
+
+    if (!state.token) {
+      openAuthModal("login", hashError);
       return;
     }
-    await loadModels();
-    await Promise.all([loadSettings(), loadSessions(), loadSystemStatus()]);
+
+    try {
+      const meRes = await apiFetch("/api/auth/me");
+      const { user } = await meRes.json();
+      el.authModal.hidden = true;
+      await initAuthenticatedApp(user);
+    } catch (_) {
+      openAuthModal("login", hashError);
+    }
   }
 
   bootstrap();

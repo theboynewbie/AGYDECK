@@ -10,8 +10,19 @@ Antarmuka menggunakan kombinasi tipografi **Plus Jakarta Sans** (display, naviga
 - **Manajemen Sesi di SQLite:** Buat sesi baru, cari sesi (`Ctrl+K`), ubah nama, hapus, dan ekspor percakapan ke Markdown (`.md`).
 - **Server & Runtime Telemetry:** Menampilkan data nyata dari host (CPU, RAM, Disk, OS, Python, status AgyDeck Engine), total token tercatat, serta tombol **Uji Koneksi Engine**.
 - **Pengaturan Model:** Atur default model AgyDeck, reasoning effort, direktori workspace, batas waktu, dan mode sandbox.
-- **Proteksi Opsional:** Mendukung `AGYDECK_ACCESS_TOKEN` untuk mengunci akses dashboard dengan modal login.
+- **Proteksi & Role-Based Access Control (Admin vs User):**
+  - Panel **Masuk & Daftar** (Email/Password + **Lanjutkan dengan Google** via OAuth 2.0).
+  - Semua pendaftaran baru otomatis mendapatkan role **User** (hanya dapat menggunakan Chat AI dan riwayat sesinya sendiri).
+  - Role **Admin** memiliki akses penuh ke seluruh fitur: Chat Console, Server & Runtime, Pengaturan Model, toggle Sandbox, serta menu **Kelola Pengguna** (ubah role & aktif/nonaktifkan akun).
 - **Demo Mode:** Set `AGYDECK_DEMO_MODE=true` di `.env` jika ingin menguji antarmuka tanpa engine terpasang.
+
+## Konfigurasi Akun Admin & Google Login
+
+1. **Akun Admin Awal:** Diisi melalui `.env` (`AGYDECK_ADMIN_EMAIL` dan `AGYDECK_ADMIN_PASSWORD`, default `admin@agydeck.local` / `admin12345` — segera ubah sebelum dipakai di server).
+2. **Aktifkan Daftar / Masuk dengan Google (Opsional):**
+   - Buat OAuth 2.0 Client ID (Web Application) di Google Cloud Console.
+   - Tambahkan **Authorized Redirect URI**: `<AGYDECK_PUBLIC_URL>/api/auth/google/callback` (contoh lokal: `http://127.0.0.1:8420/api/auth/google/callback`).
+   - Isi `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, dan `AGYDECK_PUBLIC_URL` di file `.env`, lalu restart AgyDeck.
 
 ## Cara Menjalankan di Linux Server
 
