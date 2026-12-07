@@ -1,0 +1,6 @@
+# Replace with your domain pointing to your Linux server
+agydeck.example.com {
+    reverse_proxy 127.0.0.1:8420 {
+        flush_interval -1
+    }
+}

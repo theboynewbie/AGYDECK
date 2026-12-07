@@ -1,0 +1,18 @@
+[Unit]
+Description=AgyDeck - Antigravity CLI Web Dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=agyuser
+Group=agyuser
+WorkingDirectory=/home/agyuser/AGYDECK
+Environment="PATH=/home/agyuser/.local/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart=/home/agyuser/AGYDECK/.venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8420
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

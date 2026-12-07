@@ -1,0 +1,367 @@
+import asyncio
+import json
+import shutil
+import time
+from pathlib import Path
+from typing import Any, AsyncGenerator
+
+from .config import config
+
+
+class AgyRunner:
+    def __init__(self) -> None:
+        self._active_procs: dict[str, asyncio.subprocess.Process] = {}
+        self._session_locks: dict[str, asyncio.Lock] = {}
+
+    def get_lock(self, session_id: str) -> asyncio.Lock:
+        if session_id not in self._session_locks:
+            self._session_locks[session_id] = asyncio.Lock()
+        return self._session_locks[session_id]
+
+    def resolve_binary(self) -> str | None:
+        return shutil.which(config.agy_bin)
+
+    def is_running(self, session_id: str) -> bool:
+        proc = self._active_procs.get(session_id)
+        return proc is not None and proc.returncode is None
+
+    async def stop_session(self, session_id: str) -> bool:
+        proc = self._active_procs.get(session_id)
+        if proc is None or proc.returncode is not None:
+            return False
+        try:
+            proc.terminate()
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=3.0)
+            except asyncio.TimeoutError:
+                proc.kill()
+        except ProcessLookupError:
+            pass
+        return True
+
+    async def check_version(self) -> dict[str, Any]:
+        binary = self.resolve_binary()
+        if not binary:
+            return {
+                "installed": False,
+                "binary_path": None,
+                "version": None,
+                "demo_mode": config.demo_mode,
+            }
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                binary,
+                "--version",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=5.0)
+            raw = (stdout or stderr).decode("utf-8", errors="replace").strip()
+            first_line = raw.splitlines()[0] if raw else "installed"
+            return {
+                "installed": True,
+                "binary_path": binary,
+                "version": first_line,
+                "demo_mode": config.demo_mode,
+            }
+        except Exception as exc:
+            return {
+                "installed": True,
+                "binary_path": binary,
+                "version": f"error: {exc}",
+                "demo_mode": config.demo_mode,
+            }
+
+    async def run_healthcheck(self, workspace: Path) -> dict[str, Any]:
+        if config.demo_mode:
+            return {
+                "ok": True,
+                "mode": "demo",
+                "message": "Demo mode active. Simulated responses are enabled.",
+            }
+        binary = self.resolve_binary()
+        if not binary:
+            return {
+                "ok": False,
+                "mode": "cli",
+                "message": f"Antigravity CLI binary '{config.agy_bin}' was not found in PATH.",
+            }
+        started = time.perf_counter()
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                binary,
+                "-p",
+                "Reply with OK only.",
+                "--output-format",
+                "json",
+                "--print-timeout",
+                "30s",
+                cwd=str(workspace),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=35.0)
+            elapsed = round(time.perf_counter() - started, 2)
+            out_text = stdout.decode("utf-8", errors="replace").strip()
+            err_text = stderr.decode("utf-8", errors="replace").strip()
+            if proc.returncode != 0:
+                return {
+                    "ok": False,
+                    "mode": "cli",
+                    "duration_seconds": elapsed,
+                    "message": err_text or out_text or f"Exited with code {proc.returncode}",
+                }
+            payload = json.loads(out_text) if out_text.startswith("{") else {"response": out_text}
+            return {
+                "ok": payload.get("status", "SUCCESS") == "SUCCESS",
+                "mode": "cli",
+                "duration_seconds": elapsed,
+                "message": (payload.get("response") or "Connected to Antigravity CLI.").strip(),
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "mode": "cli",
+                "message": str(exc),
+            }
+
+    async def stream_prompt(
+        self,
+        session_id: str,
+        prompt: str,
+        agy_conversation_id: str | None = None,
+        model: str = "",
+        effort: str = "",
+        sandbox: bool = True,
+        timeout_seconds: int = 300,
+        workspace: Path | None = None,
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        if config.demo_mode:
+            async for ev in self._stream_demo(prompt, agy_conversation_id):
+                yield ev
+            return
+
+        binary = self.resolve_binary()
+        if not binary:
+            yield {
+                "type": "error",
+                "error": (
+                    f"Antigravity CLI ('{config.agy_bin}') tidak ditemukan di PATH server. "
+                    "Install Antigravity CLI terlebih dahulu atau aktifkan AGYDECK_DEMO_MODE=true untuk pengujian UI."
+                ),
+            }
+            return
+
+        cwd = workspace or config.workspace
+        cwd.mkdir(parents=True, exist_ok=True)
+
+        cmd: list[str] = [
+            binary,
+            "-p",
+            prompt,
+            "--output-format",
+            "stream-json",
+        ]
+        if agy_conversation_id:
+            cmd += ["--conversation", agy_conversation_id]
+        if model.strip():
+            cmd += ["--model", model.strip()]
+        if effort.strip():
+            cmd += ["--effort", effort.strip()]
+        if sandbox:
+            cmd.append("--sandbox")
+        if timeout_seconds > 0:
+            cmd += ["--print-timeout", f"{timeout_seconds}s"]
+
+        started = time.perf_counter()
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            cwd=str(cwd),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        self._active_procs[session_id] = proc
+
+        collected_text: list[str] = []
+        collected_thoughts: list[str] = []
+        tool_events: list[dict[str, Any]] = []
+        final_conv_id: str | None = agy_conversation_id
+        final_usage: dict[str, Any] = {}
+        final_status = "SUCCESS"
+        final_error = ""
+
+        try:
+            assert proc.stdout is not None
+            while True:
+                line_bytes = await proc.stdout.readline()
+                if not line_bytes:
+                    break
+                line = line_bytes.decode("utf-8", errors="replace").strip()
+                if not line:
+                    continue
+
+                parsed = self._parse_stream_line(line)
+                kind = parsed["type"]
+
+                if kind == "conversation_id" and parsed.get("conversation_id"):
+                    final_conv_id = parsed["conversation_id"]
+                elif kind == "thought":
+                    chunk = parsed.get("text", "")
+                    if chunk:
+                        collected_thoughts.append(chunk)
+                        yield {"type": "thought", "text": chunk}
+                elif kind == "tool":
+                    tool_item = {
+                        "name": parsed.get("name", "tool"),
+                        "status": parsed.get("status", "running"),
+                        "detail": parsed.get("detail", ""),
+                    }
+                    tool_events.append(tool_item)
+                    yield {"type": "tool", "tool": tool_item}
+                elif kind == "token":
+                    chunk = parsed.get("text", "")
+                    if chunk:
+                        collected_text.append(chunk)
+                        yield {"type": "token", "text": chunk}
+                elif kind == "result":
+                    if parsed.get("conversation_id"):
+                        final_conv_id = parsed["conversation_id"]
+                    if parsed.get("usage"):
+                        final_usage = parsed["usage"]
+                    if parsed.get("status"):
+                        final_status = parsed["status"]
+                    if parsed.get("error"):
+                        final_error = parsed["error"]
+                    full_resp = parsed.get("response", "")
+                    if full_resp and not collected_text:
+                        collected_text.append(full_resp)
+                        yield {"type": "token", "text": full_resp}
+
+            stderr_bytes = await proc.stderr.read() if proc.stderr else b""
+            await proc.wait()
+            elapsed = round(time.perf_counter() - started, 2)
+            stderr_text = stderr_bytes.decode("utf-8", errors="replace").strip()
+
+            if proc.returncode != 0 and final_status == "SUCCESS":
+                if proc.returncode in (-15, -9, 130, 143):
+                    final_status = "INTERRUPTED"
+                else:
+                    final_status = "ERROR"
+                    final_error = final_error or stderr_text or f"Process exited with code {proc.returncode}"
+
+            if final_status == "ERROR" and not collected_text:
+                yield {
+                    "type": "error",
+                    "error": final_error or "Antigravity CLI returned an error.",
+                    "status": final_status,
+                    "duration_seconds": elapsed,
+                }
+                return
+
+            yield {
+                "type": "done",
+                "content": "".join(collected_text),
+                "thoughts": "".join(collected_thoughts),
+                "tool_events": tool_events,
+                "conversation_id": final_conv_id,
+                "usage": final_usage,
+                "duration_seconds": elapsed,
+                "status": final_status,
+                "stderr": stderr_text,
+            }
+        finally:
+            self._active_procs.pop(session_id, None)
+
+    def _parse_stream_line(self, line: str) -> dict[str, Any]:
+        if not line.startswith("{"):
+            return {"type": "token", "text": line + "\n"}
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            return {"type": "token", "text": line + "\n"}
+
+        if not isinstance(obj, dict):
+            return {"type": "token", "text": str(obj)}
+
+        ev_type = str(obj.get("type") or obj.get("event") or "").lower()
+
+        if "status" in obj and ("response" in obj or "error" in obj or "usage" in obj):
+            return {
+                "type": "result",
+                "conversation_id": obj.get("conversation_id"),
+                "status": obj.get("status"),
+                "response": obj.get("response", ""),
+                "error": obj.get("error", ""),
+                "usage": obj.get("usage") or {},
+            }
+
+        if ev_type in {"thought", "thinking", "reasoning"}:
+            text = obj.get("text") or obj.get("delta") or obj.get("content") or ""
+            return {"type": "thought", "text": str(text)}
+
+        if ev_type in {"tool_call", "tool_use", "tool_result", "tool"}:
+            return {
+                "type": "tool",
+                "name": str(obj.get("name") or obj.get("tool") or "tool"),
+                "status": str(obj.get("status") or ev_type),
+                "detail": str(obj.get("args") or obj.get("input") or obj.get("output") or "")[:240],
+            }
+
+        if ev_type in {"init", "session", "metadata"} and obj.get("conversation_id"):
+            return {"type": "conversation_id", "conversation_id": obj.get("conversation_id")}
+
+        text = obj.get("delta") or obj.get("text") or obj.get("content") or obj.get("message")
+        if isinstance(text, str) and text:
+            return {"type": "token", "text": text}
+
+        return {"type": "noop"}
+
+    async def _stream_demo(
+        self,
+        prompt: str,
+        agy_conversation_id: str | None,
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        started = time.perf_counter()
+        conv_id = agy_conversation_id or f"demo-{int(time.time())}"
+        yield {
+            "type": "thought",
+            "text": "Demo mode aktif: mensimulasikan streaming respons dari Antigravity CLI.\n",
+        }
+        await asyncio.sleep(0.25)
+
+        reply = (
+            f"**AgyDeck Demo Mode** menerima prompt Anda:\n\n"
+            f"> {prompt}\n\n"
+            "Saat dijalankan di server Linux dengan `agy` terpasang dan sudah login via SSH OAuth, "
+            "respons ini akan berasal langsung dari **Antigravity CLI (`agy -p --output-format stream-json`)**.\n\n"
+            "```bash\n"
+            "# Verifikasi di server Linux Anda:\n"
+            "agy -p \"Halo dari AgyDeck\" --output-format json\n"
+            "```"
+        )
+        words = reply.split(" ")
+        for idx, word in enumerate(words):
+            chunk = word + (" " if idx < len(words) - 1 else "")
+            yield {"type": "token", "text": chunk}
+            await asyncio.sleep(0.025)
+
+        elapsed = round(time.perf_counter() - started, 2)
+        yield {
+            "type": "done",
+            "content": reply,
+            "thoughts": "Demo mode aktif: mensimulasikan streaming respons dari Antigravity CLI.\n",
+            "tool_events": [],
+            "conversation_id": conv_id,
+            "usage": {
+                "input_tokens": max(12, len(prompt.split()) * 2),
+                "output_tokens": len(words),
+                "thinking_tokens": 14,
+                "total_tokens": max(12, len(prompt.split()) * 2) + len(words) + 14,
+            },
+            "duration_seconds": elapsed,
+            "status": "SUCCESS",
+            "stderr": "",
+        }
+
+
+runner = AgyRunner()

@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgyDeck - Antigravity Server Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js" defer></script>
+  <script src="/static/js/app.js" defer></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
+
+    <!-- Navigation Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Navigasi Utama">
+      <div class="sidebar-top">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">A</div>
+          <div class="brand-text">
+            <span class="brand-name">AgyDeck</span>
+            <span class="brand-sub">Server Console</span>
+          </div>
+        </div>
+        <button
+          id="collapseSidebarBtn"
+          class="icon-btn"
+          type="button"
+          aria-label="Sembunyikan sidebar"
+          aria-expanded="true"
+          title="Collapse sidebar"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+            <line x1="9" y1="4" x2="9" y2="20"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="sidebar-action">
+        <button id="newSessionBtn" class="btn-primary btn-full" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span class="nav-label">Sesi Baru</span>
+        </button>
+      </div>
+
+      <nav class="nav-group" aria-label="Menu Dashboard">
+        <span class="nav-group-title">Workspace</span>
+        <button class="nav-item is-active" type="button" data-view="chat">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span class="nav-label">Chat Console</span>
+        </button>
+        <button class="nav-item" type="button" data-view="runtime">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="7" rx="2"></rect>
+            <rect x="2" y="14" width="20" height="7" rx="2"></rect>
+            <line x1="6" y1="6.5" x2="6.01" y2="6.5"></line>
+            <line x1="6" y1="17.5" x2="6.01" y2="17.5"></line>
+          </svg>
+          <span class="nav-label">Server & Runtime</span>
+        </button>
+        <button class="nav-item" type="button" data-view="settings">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span class="nav-label">Pengaturan CLI</span>
+        </button>
+      </nav>
+
+      <div class="sessions-section">
+        <div class="sessions-header">
+          <span class="nav-group-title">Riwayat Sesi</span>
+        </div>
+        <div class="search-wrap">
+          <label for="sessionSearch" class="sr-only">Cari sesi</label>
+          <input
+            id="sessionSearch"
+            type="search"
+            class="search-input"
+            placeholder="Cari sesi... (Ctrl+K)"
+            autocomplete="off"
+          />
+        </div>
+        <div id="sessionList" class="session-list" role="list">
+          <div class="session-empty">Memuat sesi...</div>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div id="cliStatusPill" class="cli-status" title="Status koneksi Antigravity CLI">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="cliStatusText" class="nav-label">Memeriksa CLI...</span>
+        </div>
+        <button
+          id="themeToggleBtn"
+          class="icon-btn"
+          type="button"
+          aria-label="Ganti tema terang atau gelap"
+          title="Ganti tema"
+        >
+          <svg id="themeIconDark" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+          <svg id="themeIconLight" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" hidden>
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Area -->
+    <div class="main-area">
+      <!-- Top Header -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button
+            id="mobileMenuBtn"
+            class="icon-btn mobile-only"
+            type="button"
+            aria-label="Buka menu navigasi"
+            aria-expanded="false"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+          <div class="topbar-title-wrap">
+            <h1 id="pageTitle" class="page-title">Chat Console</h1>
+            <span id="pageSubtitle" class="page-subtitle">Antigravity CLI Streaming Interface</span>
+          </div>
+        </div>
+
+        <div id="chatToolbar" class="topbar-controls">
+          <div class="control-group">
+            <label for="modelInput" class="sr-only">Model</label>
+            <input
+              id="modelInput"
+              type="text"
+              class="compact-input"
+              placeholder="Model default CLI"
+              title="Kosongkan untuk memakai model default agy"
+            />
+          </div>
+          <div class="control-group">
+            <label for="effortSelect" class="sr-only">Reasoning effort</label>
+            <select id="effortSelect" class="compact-select" title="Reasoning effort">
+              <option value="">Effort: Default</option>
+              <option value="low">Effort: Low</option>
+              <option value="medium">Effort: Medium</option>
+              <option value="high">Effort: High</option>
+            </select>
+          </div>
+          <button
+            id="sandboxToggleBtn"
+            class="btn-subtle is-on"
+            type="button"
+            aria-pressed="true"
+            title="Jalankan agy dengan --sandbox"
+          >
+            Sandbox: ON
+          </button>
+          <button
+            id="exportBtn"
+            class="icon-btn"
+            type="button"
+            aria-label="Ekspor percakapan ke Markdown"
+            title="Ekspor Markdown"
+            disabled
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- VIEW 1: Chat Console -->
+      <main id="view-chat" class="view-panel is-active">
+        <div id="chatScroll" class="chat-scroll">
+          <div id="chatEmpty" class="chat-empty">
+            <div class="empty-header">
+              <h2>Siap menjalankan perintah di server Anda</h2>
+              <p>
+                Setiap pesan dikirim langsung ke <code>agy -p --output-format stream-json</code>
+                dan riwayat sesi tersimpan otomatis di SQLite lokal.
+              </p>
+            </div>
+            <div class="prompt-starters">
+              <button class="starter-card" type="button" data-prompt="Periksa struktur folder workspace saat ini dan ringkas file yang ada.">
+                <span class="starter-title">Inspeksi Workspace</span>
+                <span class="starter-desc">Ringkas struktur direktori dan file aktif di server.</span>
+              </button>
+              <button class="starter-card" type="button" data-prompt="Buatkan skrip bash untuk monitoring penggunaan disk, RAM, dan status service systemd lalu tampilkan ringkasannya.">
+                <span class="starter-title">Skrip Monitoring Linux</span>
+                <span class="starter-desc">Susun skrip bash pengecekan RAM, disk, dan systemd.</span>
+              </button>
+              <button class="starter-card" type="button" data-prompt="Bantu saya merancang struktur reverse proxy Caddy yang aman dengan HTTPS otomatis dan rate limiting.">
+                <span class="starter-title">Konfigurasi Caddy HTTPS</span>
+                <span class="starter-desc">Rancang Caddyfile untuk deployment yang aman.</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="messageList" class="message-list" aria-live="polite"></div>
+        </div>
+
+        <form id="chatForm" class="composer-wrap">
+          <div class="composer-box">
+            <label for="promptInput" class="sr-only">Tulis pesan untuk Antigravity</label>
+            <textarea
+              id="promptInput"
+              class="composer-input"
+              rows="1"
+              placeholder="Tulis prompt untuk Antigravity CLI... (Enter kirim, Shift+Enter baris baru)"
+            ></textarea>
+            <div class="composer-actions">
+              <button id="stopBtn" class="btn-danger" type="button" hidden>
+                Hentikan
+              </button>
+              <button id="sendBtn" class="btn-primary" type="submit">
+                Kirim
+              </button>
+            </div>
+          </div>
+          <div class="composer-hint">
+            <span id="activeSessionMeta">Sesi baru akan dibuat otomatis saat pesan pertama dikirim.</span>
+          </div>
+        </form>
+      </main>
+
+      <!-- VIEW 2: Server & Runtime -->
+      <section id="view-runtime" class="view-panel" hidden>
+        <div class="dashboard-content">
+          <div class="section-head">
+            <div>
+              <h2>Telemetri Server & Runtime</h2>
+              <p>Data diambil langsung dari host Linux dan database SQLite AgyDeck.</p>
+            </div>
+            <div class="section-actions">
+              <button id="refreshStatusBtn" class="btn-subtle" type="button">Muat Ulang</button>
+              <button id="healthcheckBtn" class="btn-primary" type="button">Uji Koneksi CLI</button>
+            </div>
+          </div>
+
+          <div id="healthcheckBanner" class="notice-banner" hidden></div>
+
+          <div class="metrics-grid">
+            <article class="metric-card">
+              <span class="metric-label">CPU Host</span>
+              <div class="metric-value" id="statCpu">-</div>
+              <div class="meter"><div id="barCpu" class="meter-fill" style="width: 0%"></div></div>
+              <span class="metric-foot" id="statCpuSub">Memuat...</span>
+            </article>
+            <article class="metric-card">
+              <span class="metric-label">Memori RAM</span>
+              <div class="metric-value" id="statRam">-</div>
+              <div class="meter"><div id="barRam" class="meter-fill" style="width: 0%"></div></div>
+              <span class="metric-foot" id="statRamSub">Memuat...</span>
+            </article>
+            <article class="metric-card">
+              <span class="metric-label">Penyimpanan Disk</span>
+              <div class="metric-value" id="statDisk">-</div>
+              <div class="meter"><div id="barDisk" class="meter-fill" style="width: 0%"></div></div>
+              <span class="metric-foot" id="statDiskSub">Memuat...</span>
+            </article>
+            <article class="metric-card">
+              <span class="metric-label">Total Token Tercatat</span>
+              <div class="metric-value" id="statTokens">-</div>
+              <span class="metric-foot" id="statTokensSub">Memuat...</span>
+            </article>
+          </div>
+
+          <div class="detail-grid">
+            <article class="panel-card">
+              <h3>Lingkungan Runtime</h3>
+              <dl class="kv-list">
+                <div class="kv-row"><dt>Sistem Operasi</dt><dd id="infoOs">-</dd></div>
+                <div class="kv-row"><dt>Python</dt><dd id="infoPython">-</dd></div>
+                <div class="kv-row"><dt>Binary CLI</dt><dd id="infoCliBin">-</dd></div>
+                <div class="kv-row"><dt>Versi CLI</dt><dd id="infoCliVer">-</dd></div>
+                <div class="kv-row"><dt>Workspace Aktif</dt><dd id="infoWorkspace">-</dd></div>
+                <div class="kv-row"><dt>Proteksi Token</dt><dd id="infoAuth">-</dd></div>
+              </dl>
+            </article>
+
+            <article class="panel-card">
+              <h3>Statistik Percakapan</h3>
+              <dl class="kv-list">
+                <div class="kv-row"><dt>Total Sesi</dt><dd id="infoSessions">-</dd></div>
+                <div class="kv-row"><dt>Total Pesan</dt><dd id="infoMessages">-</dd></div>
+                <div class="kv-row"><dt>Total Giliran Asisten</dt><dd id="infoTurns">-</dd></div>
+                <div class="kv-row"><dt>Input Tokens</dt><dd id="infoInputTokens">-</dd></div>
+                <div class="kv-row"><dt>Output Tokens</dt><dd id="infoOutputTokens">-</dd></div>
+                <div class="kv-row"><dt>Rata-rata Durasi</dt><dd id="infoAvgDur">-</dd></div>
+              </dl>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: Settings -->
+      <section id="view-settings" class="view-panel" hidden>
+        <div class="dashboard-content settings-container">
+          <div class="section-head">
+            <div>
+              <h2>Pengaturan Default CLI</h2>
+              <p>Konfigurasi ini disimpan di SQLite lokal dan dipakai setiap kali sesi baru dijalankan.</p>
+            </div>
+          </div>
+
+          <form id="settingsForm" class="panel-card form-stack">
+            <div class="field">
+              <label for="setModel">Model Default (opsional)</label>
+              <input id="setModel" type="text" class="text-input" placeholder="Kosongkan untuk memakai default dari agy" />
+              <small>Contoh slug model bisa dilihat dengan menjalankan <code>agy models</code> di server.</small>
+            </div>
+
+            <div class="field">
+              <label for="setEffort">Reasoning Effort Default</label>
+              <select id="setEffort" class="text-input">
+                <option value="">Default CLI</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="setWorkspace">Direktori Workspace</label>
+              <input id="setWorkspace" type="text" class="text-input" placeholder="/home/agyuser/workspace" />
+              <small>Folder kerja tempat perintah <code>agy</code> dijalankan.</small>
+            </div>
+
+            <div class="field">
+              <label for="setTimeout">Batas Waktu per Prompt (detik)</label>
+              <input id="setTimeout" type="number" min="0" max="3600" class="text-input" />
+              <small>Isi 0 jika tanpa batas waktu (default 300 detik).</small>
+            </div>
+
+            <label class="checkbox-row" for="setSandbox">
+              <input id="setSandbox" type="checkbox" />
+              <span>Aktifkan <code>--sandbox</code> secara default (direkomendasikan untuk keamanan server)</span>
+            </label>
+
+            <div class="form-actions">
+              <button type="submit" class="btn-primary">Simpan Pengaturan</button>
+              <span id="settingsFeedback" class="feedback-text" aria-live="polite"></span>
+            </div>
+          </form>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Auth Modal -->
+  <div id="authModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <form id="authForm" class="modal-card">
+      <h2 id="authTitle">Masuk ke AgyDeck</h2>
+      <p>Server ini dilindungi <code>AGYDECK_ACCESS_TOKEN</code>. Masukkan token akses Anda.</p>
+      <div class="field">
+        <label for="authTokenInput">Access Token</label>
+        <input id="authTokenInput" type="password" class="text-input" placeholder="Masukkan token akses" required />
+      </div>
+      <div id="authError" class="error-text" hidden></div>
+      <button type="submit" class="btn-primary btn-full">Buka Dashboard</button>
+    </form>
+  </div>
+
+  <!-- Rename Session Modal -->
+  <div id="renameModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="renameTitle">
+    <form id="renameForm" class="modal-card">
+      <h2 id="renameTitle">Ubah Nama Sesi</h2>
+      <div class="field">
+        <label for="renameInput">Judul Sesi</label>
+        <input id="renameInput" type="text" class="text-input" required maxlength="100" />
+      </div>
+      <div class="modal-actions">
+        <button id="cancelRenameBtn" type="button" class="btn-subtle">Batal</button>
+        <button type="submit" class="btn-primary">Simpan</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
+</body>
+</html>

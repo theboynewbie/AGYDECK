@@ -1,0 +1,813 @@
+(() => {
+  const state = {
+    token: localStorage.getItem("agydeck_token") || "",
+    theme: localStorage.getItem("agydeck_theme") || "dark",
+    view: "chat",
+    sessions: [],
+    activeSessionId: null,
+    activeSession: null,
+    sandbox: true,
+    streaming: false,
+    abortController: null,
+    renameTargetId: null,
+  };
+
+  const el = {
+    sidebar: document.getElementById("sidebar"),
+    sidebarBackdrop: document.getElementById("sidebarBackdrop"),
+    collapseSidebarBtn: document.getElementById("collapseSidebarBtn"),
+    mobileMenuBtn: document.getElementById("mobileMenuBtn"),
+    newSessionBtn: document.getElementById("newSessionBtn"),
+    sessionSearch: document.getElementById("sessionSearch"),
+    sessionList: document.getElementById("sessionList"),
+    cliStatusPill: document.getElementById("cliStatusPill"),
+    cliStatusText: document.getElementById("cliStatusText"),
+    themeToggleBtn: document.getElementById("themeToggleBtn"),
+    themeIconDark: document.getElementById("themeIconDark"),
+    themeIconLight: document.getElementById("themeIconLight"),
+
+    pageTitle: document.getElementById("pageTitle"),
+    pageSubtitle: document.getElementById("pageSubtitle"),
+    chatToolbar: document.getElementById("chatToolbar"),
+    modelInput: document.getElementById("modelInput"),
+    effortSelect: document.getElementById("effortSelect"),
+    sandboxToggleBtn: document.getElementById("sandboxToggleBtn"),
+    exportBtn: document.getElementById("exportBtn"),
+
+    views: {
+      chat: document.getElementById("view-chat"),
+      runtime: document.getElementById("view-runtime"),
+      settings: document.getElementById("view-settings"),
+    },
+
+    chatScroll: document.getElementById("chatScroll"),
+    chatEmpty: document.getElementById("chatEmpty"),
+    messageList: document.getElementById("messageList"),
+    chatForm: document.getElementById("chatForm"),
+    promptInput: document.getElementById("promptInput"),
+    sendBtn: document.getElementById("sendBtn"),
+    stopBtn: document.getElementById("stopBtn"),
+    activeSessionMeta: document.getElementById("activeSessionMeta"),
+
+    refreshStatusBtn: document.getElementById("refreshStatusBtn"),
+    healthcheckBtn: document.getElementById("healthcheckBtn"),
+    healthcheckBanner: document.getElementById("healthcheckBanner"),
+
+    settingsForm: document.getElementById("settingsForm"),
+    setModel: document.getElementById("setModel"),
+    setEffort: document.getElementById("setEffort"),
+    setWorkspace: document.getElementById("setWorkspace"),
+    setTimeout: document.getElementById("setTimeout"),
+    setSandbox: document.getElementById("setSandbox"),
+    settingsFeedback: document.getElementById("settingsFeedback"),
+
+    authModal: document.getElementById("authModal"),
+    authForm: document.getElementById("authForm"),
+    authTokenInput: document.getElementById("authTokenInput"),
+    authError: document.getElementById("authError"),
+
+    renameModal: document.getElementById("renameModal"),
+    renameForm: document.getElementById("renameForm"),
+    renameInput: document.getElementById("renameInput"),
+    cancelRenameBtn: document.getElementById("cancelRenameBtn"),
+
+    toast: document.getElementById("toast"),
+  };
+
+  let toastTimer = null;
+  function showToast(msg) {
+    el.toast.textContent = msg;
+    el.toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.toast.hidden = true;
+    }, 3000);
+  }
+
+  function applyTheme(theme) {
+    state.theme = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", state.theme);
+    localStorage.setItem("agydeck_theme", state.theme);
+    el.themeIconDark.hidden = state.theme === "light";
+    el.themeIconLight.hidden = state.theme !== "light";
+  }
+
+  function authHeaders(extra = {}) {
+    const headers = { ...extra };
+    if (state.token) {
+      headers["X-Access-Token"] = state.token;
+    }
+    return headers;
+  }
+
+  async function apiFetch(url, options = {}) {
+    const res = await fetch(url, {
+      ...options,
+      headers: authHeaders(options.headers || {}),
+    });
+    if (res.status === 401) {
+      openAuthModal();
+      throw new Error("Autentikasi diperlukan.");
+    }
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const j = await res.json();
+        if (j.detail) detail = j.detail;
+      } catch (_) {}
+      throw new Error(detail);
+    }
+    return res;
+  }
+
+  function openAuthModal() {
+    el.authError.hidden = true;
+    el.authModal.hidden = false;
+    el.authTokenInput.focus();
+  }
+
+  function closeMobileDrawer() {
+    el.sidebar.classList.remove("is-open");
+    el.sidebarBackdrop.hidden = true;
+    el.mobileMenuBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function switchView(viewName) {
+    state.view = viewName;
+    document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.view === viewName);
+    });
+    Object.entries(el.views).forEach(([name, panel]) => {
+      panel.hidden = name !== viewName;
+    });
+    el.chatToolbar.hidden = viewName !== "chat";
+
+    if (viewName === "chat") {
+      el.pageTitle.textContent = state.activeSession ? state.activeSession.title : "Chat Console";
+      el.pageSubtitle.textContent = "Antigravity CLI Streaming Interface";
+    } else if (viewName === "runtime") {
+      el.pageTitle.textContent = "Server & Runtime";
+      el.pageSubtitle.textContent = "Telemetri host dan status Antigravity CLI";
+      loadSystemStatus();
+    } else if (viewName === "settings") {
+      el.pageTitle.textContent = "Pengaturan CLI";
+      el.pageSubtitle.textContent = "Default model, effort, sandbox, dan workspace";
+      loadSettings();
+    }
+    closeMobileDrawer();
+  }
+
+  function renderMarkdown(rawText) {
+    if (typeof window.marked === "undefined") {
+      const div = document.createElement("div");
+      div.textContent = rawText;
+      return div.innerHTML.replace(/\n/g, "<br>");
+    }
+    const html = window.marked.parse(rawText || "", { breaks: true, gfm: true });
+    const clean = typeof window.DOMPurify !== "undefined" ? window.DOMPurify.sanitize(html) : html;
+    return clean;
+  }
+
+  function enhanceCodeBlocks(container) {
+    container.querySelectorAll("pre").forEach((pre) => {
+      if (pre.parentElement && pre.parentElement.classList.contains("code-block-wrap")) return;
+      const code = pre.querySelector("code");
+      const langMatch = code ? (code.className || "").match(/language-([\w-]+)/) : null;
+      const lang = langMatch ? langMatch[1] : "text";
+      if (code && typeof window.hljs !== "undefined") {
+        try {
+          window.hljs.highlightElement(code);
+        } catch (_) {}
+      }
+
+      const wrap = document.createElement("div");
+      wrap.className = "code-block-wrap";
+
+      const head = document.createElement("div");
+      head.className = "code-block-head";
+      const label = document.createElement("span");
+      label.textContent = lang;
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "copy-code-btn";
+      copyBtn.textContent = "Salin";
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(code ? code.textContent : pre.textContent);
+          copyBtn.textContent = "Tersalin";
+          setTimeout(() => {
+            copyBtn.textContent = "Salin";
+          }, 1500);
+        } catch (_) {
+          showToast("Gagal menyalin ke clipboard.");
+        }
+      });
+
+      head.append(label, copyBtn);
+      pre.parentNode.insertBefore(wrap, pre);
+      wrap.append(head, pre);
+    });
+  }
+
+  function createMessageNode(msg) {
+    const item = document.createElement("article");
+    item.className = `msg-item is-${msg.role === "user" ? "user" : "assistant"}`;
+    if (msg.status === "ERROR") item.classList.add("is-error");
+
+    const roleLabel = document.createElement("span");
+    roleLabel.className = "msg-role";
+    roleLabel.textContent = msg.role === "user" ? "Anda" : "Antigravity";
+
+    const bubble = document.createElement("div");
+    bubble.className = "msg-bubble";
+
+    if (msg.role === "user") {
+      bubble.textContent = msg.content;
+    } else {
+      const traceDetails = document.createElement("details");
+      traceDetails.className = "msg-trace";
+      const hasTrace = Boolean((msg.thoughts && msg.thoughts.trim()) || (msg.tool_events && msg.tool_events.length));
+      traceDetails.hidden = !hasTrace;
+
+      const summary = document.createElement("summary");
+      summary.textContent = "Proses Berpikir & Aktivitas Tool";
+      const traceBody = document.createElement("div");
+      traceBody.className = "msg-trace-body";
+      traceBody.textContent = formatTrace(msg.thoughts || "", msg.tool_events || []);
+      traceDetails.append(summary, traceBody);
+
+      const md = document.createElement("div");
+      md.className = "msg-markdown";
+      md.innerHTML = renderMarkdown(msg.content || "");
+      enhanceCodeBlocks(md);
+
+      bubble.append(traceDetails, md);
+    }
+
+    item.append(roleLabel, bubble);
+
+    if (msg.role === "assistant") {
+      const footer = document.createElement("div");
+      footer.className = "msg-footer";
+      const parts = [];
+      if (msg.duration_seconds) parts.push(`${msg.duration_seconds}s`);
+      if (msg.usage && msg.usage.total_tokens) parts.push(`${msg.usage.total_tokens.toLocaleString("id-ID")} tokens`);
+      if (msg.status && msg.status !== "SUCCESS") parts.push(`Status: ${msg.status}`);
+      footer.textContent = parts.join(" | ");
+      item.append(footer);
+    }
+
+    return item;
+  }
+
+  function formatTrace(thoughts, tools) {
+    const chunks = [];
+    if (thoughts && thoughts.trim()) chunks.push(thoughts.trim());
+    if (tools && tools.length) {
+      chunks.push(
+        tools.map((t) => `[Tool: ${t.name}] (${t.status}) ${t.detail || ""}`.trim()).join("\n")
+      );
+    }
+    return chunks.join("\n\n");
+  }
+
+  function scrollToBottom() {
+    el.chatScroll.scrollTop = el.chatScroll.scrollHeight;
+  }
+
+  function updateSandboxUI(isOn) {
+    state.sandbox = Boolean(isOn);
+    el.sandboxToggleBtn.classList.toggle("is-on", state.sandbox);
+    el.sandboxToggleBtn.setAttribute("aria-pressed", String(state.sandbox));
+    el.sandboxToggleBtn.textContent = state.sandbox ? "Sandbox: ON" : "Sandbox: OFF";
+  }
+
+  async function loadSessions(query = "") {
+    try {
+      const res = await apiFetch(`/api/sessions?q=${encodeURIComponent(query)}`);
+      const data = await res.json();
+      state.sessions = data.sessions || [];
+      renderSessionList();
+    } catch (err) {
+      el.sessionList.innerHTML = `<div class="session-empty">${err.message}</div>`;
+    }
+  }
+
+  function renderSessionList() {
+    el.sessionList.innerHTML = "";
+    if (!state.sessions.length) {
+      const empty = document.createElement("div");
+      empty.className = "session-empty";
+      empty.textContent = el.sessionSearch.value.trim()
+        ? "Tidak ada sesi yang cocok."
+        : "Belum ada sesi. Mulai chat baru di atas.";
+      el.sessionList.append(empty);
+      return;
+    }
+
+    state.sessions.forEach((s) => {
+      const row = document.createElement("div");
+      row.className = "session-row";
+      row.setAttribute("role", "listitem");
+      if (s.id === state.activeSessionId) row.classList.add("is-active");
+
+      const selectBtn = document.createElement("button");
+      selectBtn.type = "button";
+      selectBtn.className = "session-select-btn";
+      selectBtn.innerHTML = `<span class="session-title"></span><span class="session-meta"></span>`;
+      selectBtn.querySelector(".session-title").textContent = (s.pinned ? "[Pin] " : "") + s.title;
+      selectBtn.querySelector(".session-meta").textContent = `${s.message_count || 0} pesan`;
+      selectBtn.addEventListener("click", () => selectSession(s.id));
+
+      const actions = document.createElement("div");
+      actions.className = "session-actions";
+
+      const renameBtn = document.createElement("button");
+      renameBtn.type = "button";
+      renameBtn.className = "mini-icon-btn";
+      renameBtn.setAttribute("aria-label", `Ubah nama ${s.title}`);
+      renameBtn.title = "Ubah nama";
+      renameBtn.textContent = "Aa";
+      renameBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.renameTargetId = s.id;
+        el.renameInput.value = s.title;
+        el.renameModal.hidden = false;
+        el.renameInput.focus();
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "mini-icon-btn is-danger";
+      delBtn.setAttribute("aria-label", `Hapus ${s.title}`);
+      delBtn.title = "Hapus sesi";
+      delBtn.textContent = "×";
+      delBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Hapus sesi "${s.title}"?`)) return;
+        try {
+          await apiFetch(`/api/sessions/${s.id}`, { method: "DELETE" });
+          if (state.activeSessionId === s.id) startFreshSessionView();
+          await loadSessions(el.sessionSearch.value);
+          showToast("Sesi dihapus.");
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+
+      actions.append(renameBtn, delBtn);
+      row.append(selectBtn, actions);
+      el.sessionList.append(row);
+    });
+  }
+
+  function startFreshSessionView() {
+    state.activeSessionId = null;
+    state.activeSession = null;
+    el.messageList.innerHTML = "";
+    el.chatEmpty.hidden = false;
+    el.exportBtn.disabled = true;
+    el.activeSessionMeta.textContent = "Sesi baru akan dibuat otomatis saat pesan pertama dikirim.";
+    if (state.view === "chat") el.pageTitle.textContent = "Chat Console";
+    renderSessionList();
+    switchView("chat");
+    el.promptInput.focus();
+  }
+
+  async function selectSession(sessionId) {
+    try {
+      const res = await apiFetch(`/api/sessions/${sessionId}/messages`);
+      const data = await res.json();
+      state.activeSessionId = sessionId;
+      state.activeSession = data.session;
+      el.messageList.innerHTML = "";
+      const messages = data.messages || [];
+      el.chatEmpty.hidden = messages.length > 0;
+      messages.forEach((m) => el.messageList.append(createMessageNode(m)));
+      el.exportBtn.disabled = false;
+      if (data.session.model) el.modelInput.value = data.session.model;
+      if (data.session.effort !== undefined) el.effortSelect.value = data.session.effort || "";
+      el.activeSessionMeta.textContent = data.session.agy_conversation_id
+        ? `Conversation ID: ${data.session.agy_conversation_id}`
+        : "Sesi aktif siap dilanjutkan.";
+      switchView("chat");
+      renderSessionList();
+      scrollToBottom();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function sendPrompt(promptText) {
+    if (state.streaming || !promptText.trim()) return;
+    const prompt = promptText.trim();
+    el.promptInput.value = "";
+    autoResizeTextarea();
+
+    el.chatEmpty.hidden = true;
+    state.streaming = true;
+    el.sendBtn.disabled = true;
+    el.stopBtn.hidden = false;
+
+    const userNode = createMessageNode({ role: "user", content: prompt });
+    const assistantNode = createMessageNode({ role: "assistant", content: "Menghubungkan ke Antigravity CLI..." });
+    const mdTarget = assistantNode.querySelector(".msg-markdown");
+    const traceDetails = assistantNode.querySelector(".msg-trace");
+    const traceBody = assistantNode.querySelector(".msg-trace-body");
+    const footer = assistantNode.querySelector(".msg-footer");
+
+    el.messageList.append(userNode, assistantNode);
+    scrollToBottom();
+
+    let accText = "";
+    let accThoughts = "";
+    const accTools = [];
+
+    state.abortController = new AbortController();
+
+    try {
+      const res = await fetch("/api/chat/stream", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          session_id: state.activeSessionId,
+          prompt,
+          model: el.modelInput.value.trim(),
+          effort: el.effortSelect.value,
+          sandbox: state.sandbox,
+        }),
+        signal: state.abortController.signal,
+      });
+
+      if (res.status === 401) {
+        openAuthModal();
+        throw new Error("Autentikasi diperlukan.");
+      }
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(errText || `HTTP ${res.status}`);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() || "";
+
+        for (const frame of frames) {
+          let evName = "message";
+          let dataLine = "";
+          frame.split("\n").forEach((line) => {
+            if (line.startsWith("event:")) evName = line.slice(6).trim();
+            if (line.startsWith("data:")) dataLine += line.slice(5).trim();
+          });
+          if (!dataLine) continue;
+          let payload;
+          try {
+            payload = JSON.parse(dataLine);
+          } catch (_) {
+            continue;
+          }
+
+          if (evName === "session" && payload.session) {
+            state.activeSessionId = payload.session.id;
+            state.activeSession = payload.session;
+            el.pageTitle.textContent = payload.session.title;
+            el.exportBtn.disabled = false;
+            loadSessions(el.sessionSearch.value);
+          } else if (evName === "thought") {
+            accThoughts += payload.text || "";
+            traceDetails.hidden = false;
+            traceBody.textContent = formatTrace(accThoughts, accTools);
+          } else if (evName === "tool" && payload.tool) {
+            accTools.push(payload.tool);
+            traceDetails.hidden = false;
+            traceBody.textContent = formatTrace(accThoughts, accTools);
+          } else if (evName === "token") {
+            accText += payload.text || "";
+            mdTarget.innerHTML = renderMarkdown(accText);
+            scrollToBottom();
+          } else if (evName === "error") {
+            assistantNode.classList.add("is-error");
+            mdTarget.innerHTML = renderMarkdown(`**Error:** ${payload.error}`);
+            footer.textContent = "Status: ERROR";
+          } else if (evName === "done") {
+            const msg = payload.assistant_message || {};
+            if (msg.content) {
+              mdTarget.innerHTML = renderMarkdown(msg.content);
+              enhanceCodeBlocks(mdTarget);
+            }
+            const parts = [];
+            if (msg.duration_seconds) parts.push(`${msg.duration_seconds}s`);
+            if (msg.usage && msg.usage.total_tokens) {
+              parts.push(`${msg.usage.total_tokens.toLocaleString("id-ID")} tokens`);
+            }
+            if (msg.status && msg.status !== "SUCCESS") parts.push(`Status: ${msg.status}`);
+            footer.textContent = parts.join(" | ");
+            if (payload.session) {
+              state.activeSession = payload.session;
+              el.activeSessionMeta.textContent = payload.session.agy_conversation_id
+                ? `Conversation ID: ${payload.session.agy_conversation_id}`
+                : "Sesi aktif.";
+            }
+            loadSessions(el.sessionSearch.value);
+          }
+        }
+      }
+    } catch (err) {
+      if (err.name === "AbortError") {
+        footer.textContent = "Dihentikan oleh pengguna.";
+      } else {
+        assistantNode.classList.add("is-error");
+        mdTarget.innerHTML = renderMarkdown(`**Gagal:** ${err.message}`);
+      }
+    } finally {
+      state.streaming = false;
+      state.abortController = null;
+      el.sendBtn.disabled = false;
+      el.stopBtn.hidden = true;
+      enhanceCodeBlocks(mdTarget);
+      scrollToBottom();
+    }
+  }
+
+  async function stopStreaming() {
+    if (state.activeSessionId) {
+      try {
+        await apiFetch(`/api/chat/${state.activeSessionId}/stop`, { method: "POST" });
+      } catch (_) {}
+    }
+    if (state.abortController) {
+      state.abortController.abort();
+    }
+  }
+
+  async function loadSystemStatus() {
+    try {
+      const res = await apiFetch("/api/system/status");
+      const data = await res.json();
+      const { host, cli, usage, workspace, auth_enabled } = data;
+
+      el.cliStatusPill.classList.remove("is-ready", "is-demo", "is-offline");
+      if (cli.demo_mode) {
+        el.cliStatusPill.classList.add("is-demo");
+        el.cliStatusText.textContent = "Demo Mode";
+      } else if (cli.installed) {
+        el.cliStatusPill.classList.add("is-ready");
+        el.cliStatusText.textContent = "CLI Ready";
+      } else {
+        el.cliStatusPill.classList.add("is-offline");
+        el.cliStatusText.textContent = "CLI Tidak Ditemukan";
+      }
+
+      document.getElementById("statCpu").textContent = `${host.cpu_percent}%`;
+      document.getElementById("barCpu").style.width = `${Math.min(100, host.cpu_percent)}%`;
+      document.getElementById("statCpuSub").textContent = `${host.cpu_cores} core (${host.arch})`;
+
+      document.getElementById("statRam").textContent = `${host.ram_used_gb} / ${host.ram_total_gb} GB`;
+      document.getElementById("barRam").style.width = `${Math.min(100, host.ram_percent)}%`;
+      document.getElementById("statRamSub").textContent = `${host.ram_percent}% terpakai`;
+
+      document.getElementById("statDisk").textContent = `${host.disk_used_gb} / ${host.disk_total_gb} GB`;
+      document.getElementById("barDisk").style.width = `${Math.min(100, host.disk_percent)}%`;
+      document.getElementById("statDiskSub").textContent = `${host.disk_percent}% terpakai`;
+
+      document.getElementById("statTokens").textContent = usage.total_tokens.toLocaleString("id-ID");
+      document.getElementById("statTokensSub").textContent = `${usage.sessions_count} sesi tersimpan`;
+
+      document.getElementById("infoOs").textContent = host.os;
+      document.getElementById("infoPython").textContent = host.python;
+      document.getElementById("infoCliBin").textContent = cli.binary_path || "Tidak ditemukan";
+      document.getElementById("infoCliVer").textContent = cli.demo_mode ? "Demo Mode" : (cli.version || "-");
+      document.getElementById("infoWorkspace").textContent = workspace;
+      document.getElementById("infoAuth").textContent = auth_enabled ? "Aktif (Token)" : "Nonaktif (Lokal)";
+
+      document.getElementById("infoSessions").textContent = String(usage.sessions_count);
+      document.getElementById("infoMessages").textContent = String(usage.messages_count);
+      document.getElementById("infoTurns").textContent = String(usage.assistant_turns);
+      document.getElementById("infoInputTokens").textContent = usage.input_tokens.toLocaleString("id-ID");
+      document.getElementById("infoOutputTokens").textContent = usage.output_tokens.toLocaleString("id-ID");
+      document.getElementById("infoAvgDur").textContent = `${usage.avg_duration_seconds}s`;
+    } catch (err) {
+      el.cliStatusPill.classList.add("is-offline");
+      el.cliStatusText.textContent = "Offline";
+    }
+  }
+
+  async function loadSettings() {
+    try {
+      const res = await apiFetch("/api/settings");
+      const { settings } = await res.json();
+      el.setModel.value = settings.default_model || "";
+      el.setEffort.value = settings.default_effort || "";
+      el.setWorkspace.value = settings.workspace || "";
+      el.setTimeout.value = settings.timeout_seconds ?? 300;
+      el.setSandbox.checked = Boolean(settings.sandbox);
+      updateSandboxUI(Boolean(settings.sandbox));
+      if (!state.activeSessionId) {
+        el.modelInput.value = settings.default_model || "";
+        el.effortSelect.value = settings.default_effort || "";
+      }
+    } catch (_) {}
+  }
+
+  function autoResizeTextarea() {
+    el.promptInput.style.height = "auto";
+    el.promptInput.style.height = `${Math.min(180, el.promptInput.scrollHeight)}px`;
+  }
+
+  // Event bindings
+  el.themeToggleBtn.addEventListener("click", () => {
+    applyTheme(state.theme === "dark" ? "light" : "dark");
+  });
+
+  el.collapseSidebarBtn.addEventListener("click", () => {
+    const collapsed = el.sidebar.classList.toggle("is-collapsed");
+    el.collapseSidebarBtn.setAttribute("aria-expanded", String(!collapsed));
+  });
+
+  el.mobileMenuBtn.addEventListener("click", () => {
+    const open = el.sidebar.classList.toggle("is-open");
+    el.sidebarBackdrop.hidden = !open;
+    el.mobileMenuBtn.setAttribute("aria-expanded", String(open));
+  });
+
+  el.sidebarBackdrop.addEventListener("click", closeMobileDrawer);
+
+  document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+
+  el.newSessionBtn.addEventListener("click", startFreshSessionView);
+
+  el.sessionSearch.addEventListener("input", () => {
+    loadSessions(el.sessionSearch.value);
+  });
+
+  el.sandboxToggleBtn.addEventListener("click", () => {
+    updateSandboxUI(!state.sandbox);
+  });
+
+  el.exportBtn.addEventListener("click", async () => {
+    if (!state.activeSessionId) return;
+    try {
+      const res = await apiFetch(`/api/sessions/${state.activeSessionId}/export`);
+      const text = await res.text();
+      const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(state.activeSession?.title || "agydeck-session").replace(/[^\w-]+/g, "_")}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Percakapan diekspor ke Markdown.");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  document.querySelectorAll(".starter-card").forEach((card) => {
+    card.addEventListener("click", () => {
+      sendPrompt(card.dataset.prompt || "");
+    });
+  });
+
+  el.promptInput.addEventListener("input", autoResizeTextarea);
+  el.promptInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      el.chatForm.requestSubmit();
+    }
+  });
+
+  el.chatForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    sendPrompt(el.promptInput.value);
+  });
+
+  el.stopBtn.addEventListener("click", stopStreaming);
+
+  el.refreshStatusBtn.addEventListener("click", loadSystemStatus);
+  el.healthcheckBtn.addEventListener("click", async () => {
+    el.healthcheckBtn.disabled = true;
+    el.healthcheckBanner.hidden = false;
+    el.healthcheckBanner.className = "notice-banner";
+    el.healthcheckBanner.textContent = "Menjalankan uji koneksi ke Antigravity CLI...";
+    try {
+      const res = await apiFetch("/api/system/healthcheck", { method: "POST" });
+      const data = await res.json();
+      el.healthcheckBanner.className = `notice-banner ${data.ok ? "is-ok" : "is-err"}`;
+      el.healthcheckBanner.textContent = data.ok
+        ? `Koneksi berhasil (${data.mode}${data.duration_seconds ? `, ${data.duration_seconds}s` : ""}): ${data.message}`
+        : `Koneksi gagal: ${data.message}`;
+    } catch (err) {
+      el.healthcheckBanner.className = "notice-banner is-err";
+      el.healthcheckBanner.textContent = `Gagal menguji koneksi: ${err.message}`;
+    } finally {
+      el.healthcheckBtn.disabled = false;
+    }
+  });
+
+  el.settingsForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.settingsFeedback.textContent = "Menyimpan...";
+    try {
+      await apiFetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          default_model: el.setModel.value.trim(),
+          default_effort: el.setEffort.value,
+          workspace: el.setWorkspace.value.trim(),
+          timeout_seconds: Number(el.setTimeout.value || 0),
+          sandbox: el.setSandbox.checked,
+        }),
+      });
+      updateSandboxUI(el.setSandbox.checked);
+      el.settingsFeedback.textContent = "Pengaturan tersimpan.";
+      showToast("Pengaturan CLI diperbarui.");
+      setTimeout(() => {
+        el.settingsFeedback.textContent = "";
+      }, 2500);
+    } catch (err) {
+      el.settingsFeedback.textContent = err.message;
+    }
+  });
+
+  el.authForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const token = el.authTokenInput.value.trim();
+    el.authError.hidden = true;
+    try {
+      const res = await fetch("/api/auth/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      if (!res.ok) throw new Error("Access token salah.");
+      state.token = token;
+      localStorage.setItem("agydeck_token", token);
+      el.authModal.hidden = true;
+      await bootstrap();
+    } catch (err) {
+      el.authError.textContent = err.message;
+      el.authError.hidden = false;
+    }
+  });
+
+  el.cancelRenameBtn.addEventListener("click", () => {
+    el.renameModal.hidden = true;
+  });
+
+  el.renameForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.renameTargetId) return;
+    try {
+      const res = await apiFetch(`/api/sessions/${state.renameTargetId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: el.renameInput.value.trim() }),
+      });
+      const { session } = await res.json();
+      if (state.activeSessionId === session.id) {
+        state.activeSession = session;
+        if (state.view === "chat") el.pageTitle.textContent = session.title;
+      }
+      el.renameModal.hidden = true;
+      await loadSessions(el.sessionSearch.value);
+      showToast("Nama sesi diperbarui.");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      el.sessionSearch.focus();
+    }
+    if (e.key === "Escape") {
+      el.renameModal.hidden = true;
+      closeMobileDrawer();
+    }
+  });
+
+  async function bootstrap() {
+    applyTheme(state.theme);
+    const authRes = await fetch("/api/auth/status");
+    const authInfo = await authRes.json();
+    if (authInfo.auth_required && !state.token) {
+      openAuthModal();
+      return;
+    }
+    await Promise.all([loadSettings(), loadSessions(), loadSystemStatus()]);
+  }
+
+  bootstrap();
+})();
