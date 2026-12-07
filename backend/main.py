@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import platform
@@ -21,6 +22,16 @@ from .database import db
 from .models_catalog import DEFAULT_MODEL_ID, get_public_models, normalize_model_id, resolve_engine_model
 
 app = FastAPI(title="OSIRIS", version="1.2.0")
+
+
+@app.on_event("startup")
+async def _warmup_quota_cache() -> None:
+    async def _bg():
+        try:
+            await runner.fetch_quota(force=True)
+        except Exception:
+            pass
+    asyncio.create_task(_bg())
 
 # In-memory short-lived OAuth state store (state -> expiry_timestamp)
 _OAUTH_STATES: dict[str, float] = {}
@@ -861,10 +872,11 @@ async def system_quota_stream(token: str = Query(default="")) -> StreamingRespon
         raise HTTPException(status_code=403, detail="Akses khusus Admin.")
 
     async def quota_events():
-        first = True
+        # Send cached snapshot immediately for zero loading delay
+        if runner._quota_cache is not None:
+            yield _sse("quota", await _build_quota_snapshot(force=False))
         while True:
-            snapshot = await _build_quota_snapshot(force=first)
-            first = False
+            snapshot = await _build_quota_snapshot(force=True)
             yield _sse("quota", snapshot)
             await runner.wait_for_quota_event(timeout=15.0)
 

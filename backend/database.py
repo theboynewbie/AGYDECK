@@ -625,9 +625,11 @@ class Database:
                 """
             ).fetchall()
 
+        known_aliases = {"swift", "fox", "falcon", "wolf", "panther", "orca"}
         stats: dict[str, dict[str, Any]] = {}
         for r in rows:
-            alias = (r["model_alias"] or r["session_model"] or "falcon").strip().lower()
+            raw_alias = (r["model_alias"] or r["session_model"] or "swift").strip().lower()
+            alias = raw_alias if raw_alias in known_aliases else "swift"
             entry = stats.setdefault(
                 alias,
                 {

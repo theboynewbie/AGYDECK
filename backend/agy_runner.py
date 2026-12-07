@@ -83,7 +83,7 @@ class AgyRunner:
             pools_map: dict[str, dict[str, Any]] = {
                 "core": {
                     "id": "core",
-                    "label": "AgyDeck Core Pool",
+                    "label": "OSIRIS Core Pool",
                     "models": ["swift", "fox", "falcon", "wolf"],
                     "five_hour_remaining": None,
                     "five_hour_reset": None,
@@ -92,7 +92,7 @@ class AgyRunner:
                 },
                 "pro": {
                     "id": "pro",
-                    "label": "AgyDeck Pro Pool",
+                    "label": "OSIRIS Pro Pool",
                     "models": ["panther", "orca"],
                     "five_hour_remaining": None,
                     "five_hour_reset": None,
