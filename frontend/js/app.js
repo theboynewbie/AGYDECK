@@ -300,18 +300,43 @@
   }
 
   function createMessageNode(msg) {
+    const isUser = msg.role === "user";
     const item = document.createElement("article");
-    item.className = `msg-item is-${msg.role === "user" ? "user" : "assistant"}`;
+    item.className = `msg-item is-${isUser ? "user" : "assistant"}`;
     if (msg.status === "ERROR") item.classList.add("is-error");
+
+    const head = document.createElement("div");
+    head.className = "msg-head";
+
+    const headLeft = document.createElement("div");
+    headLeft.className = "msg-head-left";
 
     const roleLabel = document.createElement("span");
     roleLabel.className = "msg-role";
-    roleLabel.textContent = msg.role === "user" ? "Anda" : "AgyDeck";
+    roleLabel.textContent = isUser ? (state.user?.name || "Anda") : "AgyDeck";
+
+    const tag = document.createElement("span");
+    tag.className = "msg-tag";
+    tag.textContent = isUser ? "Prompt" : "Model";
+
+    headLeft.append(roleLabel, tag);
+
+    const footer = document.createElement("div");
+    footer.className = "msg-footer";
+    if (!isUser) {
+      const parts = [];
+      if (msg.duration_seconds) parts.push(`${msg.duration_seconds}s`);
+      if (msg.usage && msg.usage.total_tokens) parts.push(`${msg.usage.total_tokens.toLocaleString("id-ID")} tokens`);
+      if (msg.status && msg.status !== "SUCCESS") parts.push(`Status: ${msg.status}`);
+      footer.textContent = parts.join(" · ");
+    }
+
+    head.append(headLeft, footer);
 
     const bubble = document.createElement("div");
     bubble.className = "msg-bubble";
 
-    if (msg.role === "user") {
+    if (isUser) {
       bubble.textContent = msg.content;
     } else {
       const traceDetails = document.createElement("details");
@@ -334,19 +359,7 @@
       bubble.append(traceDetails, md);
     }
 
-    item.append(roleLabel, bubble);
-
-    if (msg.role === "assistant") {
-      const footer = document.createElement("div");
-      footer.className = "msg-footer";
-      const parts = [];
-      if (msg.duration_seconds) parts.push(`${msg.duration_seconds}s`);
-      if (msg.usage && msg.usage.total_tokens) parts.push(`${msg.usage.total_tokens.toLocaleString("id-ID")} tokens`);
-      if (msg.status && msg.status !== "SUCCESS") parts.push(`Status: ${msg.status}`);
-      footer.textContent = parts.join(" | ");
-      item.append(footer);
-    }
-
+    item.append(head, bubble);
     return item;
   }
 
