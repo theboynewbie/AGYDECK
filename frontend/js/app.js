@@ -235,7 +235,7 @@
 
     if (viewName === "chat") {
       el.pageTitle.textContent = state.activeSession ? state.activeSession.title : "Chat Console";
-      el.pageSubtitle.textContent = "OSIRIS AI Streaming Interface";
+      el.pageSubtitle.textContent = "OSIRIS Neural Workspace";
     } else if (viewName === "runtime") {
       el.pageTitle.textContent = "Server & Runtime";
       el.pageSubtitle.textContent = "Telemetri host dan monitoring kuota real-time";
