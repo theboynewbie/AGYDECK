@@ -10,11 +10,11 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/css/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=4" />
   <script src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.11.1/highlight.min.js" defer></script>
-  <script src="/static/js/app.js?v=3" defer></script>
+  <script src="/static/js/app.js?v=4" defer></script>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -226,30 +226,6 @@
       <!-- VIEW 1: Chat Console -->
       <main id="view-chat" class="view-panel is-active">
         <div id="chatScroll" class="chat-scroll">
-          <div id="chatEmpty" class="chat-empty">
-            <div class="empty-header">
-              <h2>Siap menjalankan perintah di server Anda</h2>
-              <p>
-                Tulis perintah atau pertanyaan untuk <strong>AgyDeck</strong>.
-                Respons mengalir secara real-time dan seluruh riwayat sesi tersimpan otomatis di server Anda.
-              </p>
-            </div>
-            <div class="prompt-starters">
-              <button class="starter-card" type="button" data-prompt="Periksa struktur folder workspace saat ini dan ringkas file yang ada.">
-                <span class="starter-title">Inspeksi Workspace</span>
-                <span class="starter-desc">Ringkas struktur direktori dan file aktif di server.</span>
-              </button>
-              <button class="starter-card" type="button" data-prompt="Buatkan skrip bash untuk monitoring penggunaan disk, RAM, dan status service systemd lalu tampilkan ringkasannya.">
-                <span class="starter-title">Skrip Monitoring Linux</span>
-                <span class="starter-desc">Susun skrip bash pengecekan RAM, disk, dan systemd.</span>
-              </button>
-              <button class="starter-card" type="button" data-prompt="Bantu saya merancang struktur reverse proxy Caddy yang aman dengan HTTPS otomatis dan rate limiting.">
-                <span class="starter-title">Konfigurasi Caddy HTTPS</span>
-                <span class="starter-desc">Rancang Caddyfile untuk deployment yang aman.</span>
-              </button>
-            </div>
-          </div>
-
           <div id="messageList" class="message-list" aria-live="polite"></div>
         </div>
 

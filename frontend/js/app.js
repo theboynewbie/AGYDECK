@@ -55,7 +55,6 @@
     },
 
     chatScroll: document.getElementById("chatScroll"),
-    chatEmpty: document.getElementById("chatEmpty"),
     messageList: document.getElementById("messageList"),
     chatForm: document.getElementById("chatForm"),
     promptInput: document.getElementById("promptInput"),
@@ -518,7 +517,6 @@
     state.activeSessionId = null;
     state.activeSession = null;
     el.messageList.innerHTML = "";
-    el.chatEmpty.hidden = false;
     el.exportBtn.disabled = true;
     updateComposerMeta();
     if (state.view === "chat") el.pageTitle.textContent = "Chat Console";
@@ -535,7 +533,6 @@
       state.activeSession = data.session;
       el.messageList.innerHTML = "";
       const messages = data.messages || [];
-      el.chatEmpty.hidden = messages.length > 0;
       messages.forEach((m) => el.messageList.append(createMessageNode(m)));
       el.exportBtn.disabled = false;
       const sessionModel = data.session.model && getModelById(data.session.model)
@@ -558,7 +555,6 @@
     el.promptInput.value = "";
     autoResizeTextarea();
 
-    el.chatEmpty.hidden = true;
     state.streaming = true;
     el.sendBtn.disabled = true;
     el.stopBtn.hidden = false;
@@ -962,12 +958,6 @@
     } catch (err) {
       showToast(err.message);
     }
-  });
-
-  document.querySelectorAll(".starter-card").forEach((card) => {
-    card.addEventListener("click", () => {
-      sendPrompt(card.dataset.prompt || "");
-    });
   });
 
   el.promptInput.addEventListener("input", autoResizeTextarea);
