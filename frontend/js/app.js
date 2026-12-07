@@ -583,11 +583,16 @@
     el.stopBtn.hidden = false;
 
     const userNode = createMessageNode({ role: "user", content: prompt });
-    const assistantNode = createMessageNode({ role: "assistant", content: "Menghubungkan ke AgyDeck..." });
+    const assistantNode = createMessageNode({ role: "assistant", content: "" });
     const mdTarget = assistantNode.querySelector(".msg-markdown");
     const traceDetails = assistantNode.querySelector(".msg-trace");
     const traceBody = assistantNode.querySelector(".msg-trace-body");
     const footer = assistantNode.querySelector(".msg-footer");
+
+    mdTarget.innerHTML =
+      '<div class="loading-row"><span class="spinner" aria-hidden="true"></span><span>Memproses dengan AgyDeck...</span></div>';
+    footer.innerHTML =
+      '<span class="spinner spinner-sm" aria-hidden="true"></span><span>Memproses...</span>';
 
     el.messageList.append(userNode, assistantNode);
     scrollToBottom();
@@ -672,9 +677,13 @@
             footer.textContent = "Status: ERROR";
           } else if (evName === "done") {
             const msg = payload.assistant_message || {};
-            if (msg.content) {
-              mdTarget.innerHTML = renderMarkdown(msg.content);
+            const finalText = (msg.content || accText || "").trim();
+            if (finalText) {
+              mdTarget.innerHTML = renderMarkdown(finalText);
               enhanceCodeBlocks(mdTarget);
+            } else {
+              mdTarget.innerHTML =
+                '<p class="metric-foot">Selesai memproses. Lihat detail pada bagian Proses Berpikir &amp; Aktivitas Tool di atas.</p>';
             }
             const parts = [];
             if (msg.duration_seconds) parts.push(`${msg.duration_seconds}s`);
@@ -682,7 +691,7 @@
               parts.push(`${msg.usage.total_tokens.toLocaleString("id-ID")} tokens`);
             }
             if (msg.status && msg.status !== "SUCCESS") parts.push(`Status: ${msg.status}`);
-            footer.textContent = parts.join(" | ");
+            footer.textContent = parts.join(" · ");
             if (payload.session) {
               state.activeSession = payload.session;
               updateComposerMeta();
