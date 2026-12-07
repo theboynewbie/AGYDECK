@@ -424,11 +424,14 @@ async def chat_stream(
     effort = body.effort if body.effort != "" else (session["effort"] or settings["default_effort"] or "medium")
     engine_model, engine_effort = resolve_engine_model(model_alias, effort)
 
-    # Only admins can override sandbox; standard users always use server default (sandbox enforced)
-    if user.get("role") == "admin" and body.sandbox is not None:
-        sandbox = body.sandbox
+    # Only admins can toggle sandbox off (and bypass headless tool prompts); standard users are always sandboxed
+    is_admin = user.get("role") == "admin"
+    if is_admin:
+        sandbox = bool(settings["sandbox"]) if body.sandbox is None else bool(body.sandbox)
+        skip_permissions = not sandbox
     else:
-        sandbox = bool(settings["sandbox"])
+        sandbox = True
+        skip_permissions = False
 
     timeout_seconds = int(settings.get("timeout_seconds") or 300)
     workspace = Path(str(settings.get("workspace") or config.workspace)).resolve()
@@ -513,6 +516,7 @@ async def chat_stream(
                 model=engine_model,
                 effort=engine_effort,
                 sandbox=sandbox,
+                skip_permissions=skip_permissions,
                 timeout_seconds=timeout_seconds,
                 workspace=workspace,
             ):

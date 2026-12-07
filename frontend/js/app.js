@@ -452,8 +452,10 @@
   function updateSandboxUI(isOn) {
     state.sandbox = Boolean(isOn);
     el.sandboxToggleBtn.classList.toggle("is-on", state.sandbox);
+    el.sandboxToggleBtn.classList.toggle("is-off", !state.sandbox);
     el.sandboxToggleBtn.setAttribute("aria-pressed", String(state.sandbox));
     el.sandboxToggleBtn.textContent = state.sandbox ? "Sandbox: ON" : "Sandbox: OFF";
+    if (el.setSandbox) el.setSandbox.checked = state.sandbox;
   }
 
   async function loadSessions(query = "") {
@@ -1103,8 +1105,20 @@
     populateEffortSelect(el.setEffort, el.setModel.value, el.setEffort.value);
   });
 
-  el.sandboxToggleBtn.addEventListener("click", () => {
-    updateSandboxUI(!state.sandbox);
+  el.sandboxToggleBtn.addEventListener("click", async () => {
+    const nextVal = !state.sandbox;
+    updateSandboxUI(nextVal);
+    try {
+      await apiFetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sandbox: nextVal }),
+      });
+      showToast(nextVal ? "Sandbox: ON (mode aman aktif)" : "Sandbox: OFF (akses penuh Admin aktif)");
+    } catch (err) {
+      updateSandboxUI(!nextVal);
+      showToast(err.message);
+    }
   });
 
   el.exportBtn.addEventListener("click", async () => {

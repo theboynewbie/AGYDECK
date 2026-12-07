@@ -254,6 +254,7 @@ class AgyRunner:
         model: str = "",
         effort: str = "",
         sandbox: bool = True,
+        skip_permissions: bool = False,
         timeout_seconds: int = 300,
         workspace: Path | None = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
@@ -291,6 +292,8 @@ class AgyRunner:
             cmd += ["--effort", effort.strip()]
         if sandbox:
             cmd.append("--sandbox")
+        elif skip_permissions:
+            cmd.append("--dangerously-skip-permissions")
         if timeout_seconds > 0:
             cmd += ["--print-timeout", f"{timeout_seconds}s"]
 
