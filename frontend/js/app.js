@@ -26,6 +26,7 @@
     sidebar: document.getElementById("sidebar"),
     sidebarBackdrop: document.getElementById("sidebarBackdrop"),
     collapseSidebarBtn: document.getElementById("collapseSidebarBtn"),
+    closeMobileSidebarBtn: document.getElementById("closeMobileSidebarBtn"),
     mobileMenuBtn: document.getElementById("mobileMenuBtn"),
     newSessionBtn: document.getElementById("newSessionBtn"),
     sessionSearch: document.getElementById("sessionSearch"),
@@ -1230,6 +1231,9 @@
   });
 
   el.sidebarBackdrop.addEventListener("click", closeMobileDrawer);
+  if (el.closeMobileSidebarBtn) {
+    el.closeMobileSidebarBtn.addEventListener("click", closeMobileDrawer);
+  }
 
   document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
