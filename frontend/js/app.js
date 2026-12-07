@@ -59,6 +59,7 @@
     },
 
     chatScroll: document.getElementById("chatScroll"),
+    scrollBottomBtn: document.getElementById("scrollBottomBtn"),
     messageList: document.getElementById("messageList"),
     chatForm: document.getElementById("chatForm"),
     composerBox: document.getElementById("composerBox"),
@@ -336,6 +337,9 @@
     const item = document.createElement("article");
     item.className = `msg-item is-${isUser ? "user" : "assistant"}`;
     item.dataset.rawText = msg.content || "";
+    if (isUser && msg.attachments && msg.attachments.length) {
+      item.dataset.attachments = JSON.stringify(msg.attachments);
+    }
     if (msg.status === "ERROR") item.classList.add("is-error");
 
     const head = document.createElement("div");
@@ -394,7 +398,38 @@
       }
     });
 
-    headRight.append(footer, copyBtn);
+    headRight.append(footer);
+
+    if (!isUser) {
+      const regenBtn = document.createElement("button");
+      regenBtn.type = "button";
+      regenBtn.className = "msg-copy-btn";
+      regenBtn.setAttribute("aria-label", "Coba jawab ulang");
+      regenBtn.title = "Regenerate (coba ulang)";
+      regenBtn.innerHTML =
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>';
+      regenBtn.addEventListener("click", () => {
+        if (state.streaming) return;
+        let prev = item.previousElementSibling;
+        while (prev && !prev.classList.contains("is-user")) {
+          prev = prev.previousElementSibling;
+        }
+        if (!prev) {
+          showToast("Prompt sebelumnya tidak ditemukan.");
+          return;
+        }
+        const prevPrompt = prev.dataset.rawText || "";
+        let prevAtts = [];
+        try {
+          prevAtts = JSON.parse(prev.dataset.attachments || "[]");
+        } catch (_) {}
+        if (!prevPrompt.trim() && !prevAtts.length) return;
+        sendPrompt(prevPrompt, prevAtts);
+      });
+      headRight.append(regenBtn);
+    }
+
+    headRight.append(copyBtn);
     head.append(headLeft, headRight);
 
     const bubble = document.createElement("div");
@@ -471,8 +506,16 @@
     return chunks.join("\n\n");
   }
 
-  function scrollToBottom() {
-    el.chatScroll.scrollTop = el.chatScroll.scrollHeight;
+  function isNearBottom() {
+    const gap = el.chatScroll.scrollHeight - el.chatScroll.scrollTop - el.chatScroll.clientHeight;
+    return gap < 120;
+  }
+
+  function scrollToBottom(force = false) {
+    if (force || isNearBottom()) {
+      el.chatScroll.scrollTop = el.chatScroll.scrollHeight;
+      if (el.scrollBottomBtn) el.scrollBottomBtn.hidden = true;
+    }
   }
 
   function getModelById(id) {
@@ -782,20 +825,24 @@
     }
   }
 
-  async function sendPrompt(promptText) {
+  async function sendPrompt(promptText, overrideAttachments = null) {
     const prompt = (promptText || "").trim();
-    const readyAttachments = state.pendingAttachments.filter((a) => !a.uploading && a.stored_name);
+    const readyAttachments = Array.isArray(overrideAttachments)
+      ? overrideAttachments
+      : state.pendingAttachments.filter((a) => !a.uploading && a.stored_name);
     if (state.streaming) return;
-    if (state.uploadingCount > 0) {
+    if (!Array.isArray(overrideAttachments) && state.uploadingCount > 0) {
       showToast("Tunggu file selesai diunggah terlebih dahulu.");
       return;
     }
     if (!prompt && readyAttachments.length === 0) return;
 
-    el.promptInput.value = "";
-    autoResizeTextarea();
-    state.pendingAttachments = [];
-    renderAttachmentBar();
+    if (!Array.isArray(overrideAttachments)) {
+      el.promptInput.value = "";
+      autoResizeTextarea();
+      state.pendingAttachments = [];
+      renderAttachmentBar();
+    }
 
     state.streaming = true;
     el.sendBtn.disabled = true;
@@ -813,16 +860,31 @@
     const footer = assistantNode.querySelector(".msg-footer");
 
     mdTarget.innerHTML =
-      '<div class="loading-row"><span class="spinner" aria-hidden="true"></span><span>Memproses dengan OSIRIS...</span></div>';
+      '<div class="loading-row"><span class="spinner" aria-hidden="true"></span><span class="loading-label">Memproses dengan OSIRIS...</span></div>';
     footer.innerHTML =
       '<span class="spinner spinner-sm" aria-hidden="true"></span><span>Memproses...</span>';
 
     el.messageList.append(userNode, assistantNode);
-    scrollToBottom();
+    scrollToBottom(true);
 
     let accText = "";
     let accThoughts = "";
     const accTools = [];
+    let renderTimer = null;
+
+    function flushMarkdown() {
+      renderTimer = null;
+      if (!accText) return;
+      const shouldStick = isNearBottom();
+      mdTarget.innerHTML = renderMarkdown(accText);
+      if (shouldStick) scrollToBottom(true);
+    }
+
+    function scheduleMarkdownRender() {
+      if (!renderTimer) {
+        renderTimer = setTimeout(flushMarkdown, 75);
+      }
+    }
 
     state.abortController = new AbortController();
 
@@ -883,6 +945,9 @@
             el.pageTitle.textContent = payload.session.title;
             el.exportBtn.disabled = false;
             loadSessions(el.sessionSearch.value);
+          } else if (evName === "status" && payload.message) {
+            const lbl = mdTarget.querySelector(".loading-label");
+            if (lbl) lbl.textContent = payload.message;
           } else if (evName === "thought") {
             accThoughts += payload.text || "";
             traceDetails.hidden = false;
@@ -894,14 +959,15 @@
           } else if (evName === "token") {
             accText += payload.text || "";
             assistantNode.dataset.rawText = accText;
-            mdTarget.innerHTML = renderMarkdown(accText);
-            scrollToBottom();
+            scheduleMarkdownRender();
           } else if (evName === "error") {
+            if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
             assistantNode.classList.add("is-error");
             assistantNode.dataset.rawText = `Error: ${payload.error}`;
             mdTarget.innerHTML = renderMarkdown(`**Error:** ${payload.error}`);
             footer.textContent = "Status: ERROR";
           } else if (evName === "done") {
+            if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
             const msg = payload.assistant_message || {};
             const finalText = (msg.content || accText || "").trim();
             assistantNode.dataset.rawText = finalText;
@@ -939,6 +1005,7 @@
         mdTarget.innerHTML = renderMarkdown(`**Gagal:** ${err.message}`);
       }
     } finally {
+      if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
       state.streaming = false;
       state.abortController = null;
       el.sendBtn.disabled = false;
@@ -1419,6 +1486,16 @@
       await uploadSingleFile(f);
     }
   });
+
+  el.chatScroll.addEventListener("scroll", () => {
+    if (el.scrollBottomBtn) {
+      el.scrollBottomBtn.hidden = isNearBottom();
+    }
+  });
+
+  if (el.scrollBottomBtn) {
+    el.scrollBottomBtn.addEventListener("click", () => scrollToBottom(true));
+  }
 
   el.promptInput.addEventListener("input", autoResizeTextarea);
   el.promptInput.addEventListener("keydown", (e) => {

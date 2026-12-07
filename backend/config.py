@@ -19,6 +19,7 @@ class AppConfig:
     agy_bin: str = os.getenv("AGY_BIN", "agy")
     workspace: Path = Path(os.getenv("AGY_WORKSPACE", str(BASE_DIR / "workspace"))).resolve()
     timeout_seconds: int = int(os.getenv("AGY_TIMEOUT_SECONDS", "300"))
+    max_concurrent: int = max(1, int(os.getenv("AGY_MAX_CONCURRENT", "3")))
     sandbox: bool = _as_bool(os.getenv("AGY_SANDBOX"), default=True)
     db_path: Path = Path(os.getenv("AGYDECK_DB_PATH", str(BASE_DIR / "data" / "agydeck.db"))).resolve()
     demo_mode: bool = _as_bool(os.getenv("AGYDECK_DEMO_MODE"), default=False)

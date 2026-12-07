@@ -13,9 +13,16 @@ class AgyRunner:
     def __init__(self) -> None:
         self._active_procs: dict[str, asyncio.subprocess.Process] = {}
         self._session_locks: dict[str, asyncio.Lock] = {}
+        self._global_sem: asyncio.Semaphore = asyncio.Semaphore(config.max_concurrent)
         self._quota_cache: dict[str, Any] | None = None
         self._quota_cache_ts: float = 0.0
         self._quota_event: asyncio.Event = asyncio.Event()
+
+    def active_count(self) -> int:
+        return sum(1 for p in self._active_procs.values() if p.returncode is None)
+
+    def has_free_slot(self) -> bool:
+        return not self._global_sem.locked()
 
     def notify_quota_changed(self) -> None:
         self._quota_cache_ts = 0.0
@@ -431,10 +438,23 @@ class AgyRunner:
             if thought_delta:
                 return {"type": "thought", "text": str(thought_delta)}
             if step_type and step_type not in {"user_input", "agent_response"}:
-                detail = su.get("command") or su.get("path") or su.get("summary") or ""
+                tool_name = (
+                    su.get("tool_name")
+                    or su.get("name")
+                    or (su.get("tool") if isinstance(su.get("tool"), str) else None)
+                    or step_type
+                )
+                detail = (
+                    su.get("command")
+                    or su.get("path")
+                    or su.get("query")
+                    or su.get("summary")
+                    or su.get("message")
+                    or ""
+                )
                 return {
                     "type": "tool",
-                    "name": step_type,
+                    "name": str(tool_name),
                     "status": str(su.get("state") or "ACTIVE"),
                     "detail": str(detail)[:240],
                 }

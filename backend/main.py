@@ -671,63 +671,67 @@ async def chat_stream(
             return
 
         async with lock:
-            async for ev in runner.stream_prompt(
-                session_id=session_id,
-                prompt=engine_prompt,
-                agy_conversation_id=session.get("agy_conversation_id"),
-                model=engine_model,
-                effort=engine_effort,
-                sandbox=sandbox,
-                skip_permissions=skip_permissions,
-                timeout_seconds=timeout_seconds,
-                workspace=workspace,
-            ):
-                ev_type = ev["type"]
-                if ev_type == "token":
-                    yield _sse("token", {"text": ev["text"]})
-                elif ev_type == "thought":
-                    yield _sse("thought", {"text": ev["text"]})
-                elif ev_type == "tool":
-                    yield _sse("tool", {"tool": ev["tool"]})
-                elif ev_type == "error":
-                    assistant_msg = db.add_message(
-                        session_id=session_id,
-                        role="assistant",
-                        content=f"Error: {ev['error']}",
-                        status="ERROR",
-                        duration_seconds=float(ev.get("duration_seconds") or 0.0),
-                    )
-                    yield _sse("error", {"error": ev["error"], "assistant_message": assistant_msg})
-                elif ev_type == "done":
-                    new_conv_id = ev.get("conversation_id")
-                    if new_conv_id:
-                        db.update_session(
-                            session_id,
-                            user_id=user["id"],
-                            agy_conversation_id=new_conv_id,
-                            model=model_alias,
-                            effort=effort,
+            if not runner.has_free_slot():
+                yield _sse("status", {"message": "Menunggu antrean proses server..."})
+            async with runner._global_sem:
+                yield _sse("status", {"message": "Memproses dengan OSIRIS..."})
+                async for ev in runner.stream_prompt(
+                    session_id=session_id,
+                    prompt=engine_prompt,
+                    agy_conversation_id=session.get("agy_conversation_id"),
+                    model=engine_model,
+                    effort=engine_effort,
+                    sandbox=sandbox,
+                    skip_permissions=skip_permissions,
+                    timeout_seconds=timeout_seconds,
+                    workspace=workspace,
+                ):
+                    ev_type = ev["type"]
+                    if ev_type == "token":
+                        yield _sse("token", {"text": ev["text"]})
+                    elif ev_type == "thought":
+                        yield _sse("thought", {"text": ev["text"]})
+                    elif ev_type == "tool":
+                        yield _sse("tool", {"tool": ev["tool"]})
+                    elif ev_type == "error":
+                        assistant_msg = db.add_message(
+                            session_id=session_id,
+                            role="assistant",
+                            content=f"Error: {ev['error']}",
+                            status="ERROR",
+                            duration_seconds=float(ev.get("duration_seconds") or 0.0),
                         )
-                    assistant_msg = db.add_message(
-                        session_id=session_id,
-                        role="assistant",
-                        content=ev.get("content") or "",
-                        thoughts=ev.get("thoughts") or "",
-                        tool_events=ev.get("tool_events") or [],
-                        usage=ev.get("usage") or {},
-                        duration_seconds=float(ev.get("duration_seconds") or 0.0),
-                        status=ev.get("status") or "SUCCESS",
-                        model_alias=model_alias,
-                    )
-                    runner.notify_quota_changed()
-                    updated_session = db.get_session(session_id, user_id=user["id"])
-                    yield _sse(
-                        "done",
-                        {
-                            "session": updated_session,
-                            "assistant_message": assistant_msg,
-                        },
-                    )
+                        yield _sse("error", {"error": ev["error"], "assistant_message": assistant_msg})
+                    elif ev_type == "done":
+                        new_conv_id = ev.get("conversation_id")
+                        if new_conv_id:
+                            db.update_session(
+                                session_id,
+                                user_id=user["id"],
+                                agy_conversation_id=new_conv_id,
+                                model=model_alias,
+                                effort=effort,
+                            )
+                        assistant_msg = db.add_message(
+                            session_id=session_id,
+                            role="assistant",
+                            content=ev.get("content") or "",
+                            thoughts=ev.get("thoughts") or "",
+                            tool_events=ev.get("tool_events") or [],
+                            usage=ev.get("usage") or {},
+                            duration_seconds=float(ev.get("duration_seconds") or 0.0),
+                            status=ev.get("status") or "SUCCESS",
+                            model_alias=model_alias,
+                        )
+                        runner.notify_quota_changed()
+                        updated_session = db.get_session(session_id, user_id=user["id"])
+                        yield _sse(
+                            "done",
+                            {
+                                "session": updated_session,
+                                "assistant_message": assistant_msg,
+                            },
+                        )
 
     return StreamingResponse(
         event_generator(),
