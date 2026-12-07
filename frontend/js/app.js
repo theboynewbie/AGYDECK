@@ -316,10 +316,26 @@
     });
   }
 
+  async function copyToClipboard(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.append(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+
   function createMessageNode(msg) {
     const isUser = msg.role === "user";
     const item = document.createElement("article");
     item.className = `msg-item is-${isUser ? "user" : "assistant"}`;
+    item.dataset.rawText = msg.content || "";
     if (msg.status === "ERROR") item.classList.add("is-error");
 
     const head = document.createElement("div");
@@ -338,6 +354,9 @@
 
     headLeft.append(roleLabel, tag);
 
+    const headRight = document.createElement("div");
+    headRight.className = "msg-head-right";
+
     const footer = document.createElement("div");
     footer.className = "msg-footer";
     if (!isUser) {
@@ -348,7 +367,35 @@
       footer.textContent = parts.join(" · ");
     }
 
-    head.append(headLeft, footer);
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "msg-copy-btn";
+    copyBtn.setAttribute("aria-label", "Salin pesan");
+    copyBtn.title = "Salin pesan";
+    const copyIconSvg =
+      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
+    const checkIconSvg =
+      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+    copyBtn.innerHTML = copyIconSvg;
+    copyBtn.addEventListener("click", async () => {
+      const textToCopy = item.dataset.rawText || item.querySelector(".msg-bubble")?.innerText || "";
+      if (!textToCopy.trim()) return;
+      try {
+        await copyToClipboard(textToCopy);
+        copyBtn.classList.add("is-copied");
+        copyBtn.innerHTML = checkIconSvg;
+        showToast("Pesan disalin ke clipboard.");
+        setTimeout(() => {
+          copyBtn.classList.remove("is-copied");
+          copyBtn.innerHTML = copyIconSvg;
+        }, 1600);
+      } catch (_) {
+        showToast("Gagal menyalin pesan.");
+      }
+    });
+
+    headRight.append(footer, copyBtn);
+    head.append(headLeft, headRight);
 
     const bubble = document.createElement("div");
     bubble.className = "msg-bubble";
@@ -846,15 +893,18 @@
             traceBody.textContent = formatTrace(accThoughts, accTools);
           } else if (evName === "token") {
             accText += payload.text || "";
+            assistantNode.dataset.rawText = accText;
             mdTarget.innerHTML = renderMarkdown(accText);
             scrollToBottom();
           } else if (evName === "error") {
             assistantNode.classList.add("is-error");
+            assistantNode.dataset.rawText = `Error: ${payload.error}`;
             mdTarget.innerHTML = renderMarkdown(`**Error:** ${payload.error}`);
             footer.textContent = "Status: ERROR";
           } else if (evName === "done") {
             const msg = payload.assistant_message || {};
             const finalText = (msg.content || accText || "").trim();
+            assistantNode.dataset.rawText = finalText;
             if (finalText) {
               mdTarget.innerHTML = renderMarkdown(finalText);
               enhanceCodeBlocks(mdTarget);

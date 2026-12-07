@@ -793,6 +793,36 @@ select:disabled {
   gap: 8px;
 }
 
+.msg-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.msg-copy-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-grid;
+  place-items: center;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.msg-copy-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+}
+
+.msg-copy-btn.is-copied {
+  color: var(--success);
+  border-color: rgba(63, 185, 80, 0.4);
+  background: var(--success-soft);
+}
+
 .msg-role {
   font-family: var(--font-display);
   font-size: 13px;
