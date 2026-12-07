@@ -12,6 +12,126 @@ class AgyRunner:
     def __init__(self) -> None:
         self._active_procs: dict[str, asyncio.subprocess.Process] = {}
         self._session_locks: dict[str, asyncio.Lock] = {}
+        self._quota_cache: dict[str, Any] | None = None
+        self._quota_cache_ts: float = 0.0
+        self._quota_event: asyncio.Event = asyncio.Event()
+
+    def notify_quota_changed(self) -> None:
+        self._quota_cache_ts = 0.0
+        self._quota_event.set()
+        self._quota_event = asyncio.Event()
+
+    async def wait_for_quota_event(self, timeout: float = 15.0) -> None:
+        ev = self._quota_event
+        try:
+            await asyncio.wait_for(ev.wait(), timeout=timeout)
+        except asyncio.TimeoutError:
+            pass
+
+    async def fetch_quota(self, force: bool = False) -> dict[str, Any]:
+        now = time.time()
+        if not force and self._quota_cache is not None and (now - self._quota_cache_ts) < 15.0:
+            return self._quota_cache
+
+        if config.demo_mode:
+            result = {
+                "ok": True,
+                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "pools": [
+                    {
+                        "id": "core",
+                        "label": "AgyDeck Core Pool",
+                        "models": ["swift", "fox", "falcon", "wolf"],
+                        "five_hour_remaining": 100,
+                        "five_hour_reset": None,
+                        "weekly_remaining": 100,
+                        "weekly_reset": None,
+                    },
+                    {
+                        "id": "pro",
+                        "label": "AgyDeck Pro Pool",
+                        "models": ["panther", "orca"],
+                        "five_hour_remaining": 100,
+                        "five_hour_reset": None,
+                        "weekly_remaining": 100,
+                        "weekly_reset": None,
+                    },
+                ],
+            }
+            self._quota_cache = result
+            self._quota_cache_ts = now
+            return result
+
+        binary = self.resolve_binary()
+        if not binary:
+            return {"ok": False, "error": "Engine binary tidak ditemukan.", "pools": []}
+
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                binary,
+                "usage",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=15.0)
+            if proc.returncode != 0:
+                err = stderr.decode("utf-8", errors="replace").strip() or "Gagal mengambil data kuota."
+                return {"ok": False, "error": err, "pools": []}
+
+            raw = stdout.decode("utf-8", errors="replace").strip()
+            pools_map: dict[str, dict[str, Any]] = {
+                "core": {
+                    "id": "core",
+                    "label": "AgyDeck Core Pool",
+                    "models": ["swift", "fox", "falcon", "wolf"],
+                    "five_hour_remaining": None,
+                    "five_hour_reset": None,
+                    "weekly_remaining": None,
+                    "weekly_reset": None,
+                },
+                "pro": {
+                    "id": "pro",
+                    "label": "AgyDeck Pro Pool",
+                    "models": ["panther", "orca"],
+                    "five_hour_remaining": None,
+                    "five_hour_reset": None,
+                    "weekly_remaining": None,
+                    "weekly_reset": None,
+                },
+            }
+
+            for line in raw.splitlines():
+                parts = [p.strip() for p in line.split("\t")]
+                if len(parts) < 3:
+                    continue
+                group_raw, metric_raw, pct_raw = parts[0].lower(), parts[1].lower(), parts[2]
+                reset_raw = parts[3] if len(parts) >= 4 else ""
+                if reset_raw.startswith("1970-01-01"):
+                    reset_raw = ""
+                try:
+                    pct = int(pct_raw.replace("%", "").strip())
+                except ValueError:
+                    continue
+
+                pool_key = "core" if "gemini" in group_raw else "pro"
+                pool = pools_map[pool_key]
+                if "five hour" in metric_raw or "5" in metric_raw:
+                    pool["five_hour_remaining"] = pct
+                    pool["five_hour_reset"] = reset_raw or None
+                elif "week" in metric_raw:
+                    pool["weekly_remaining"] = pct
+                    pool["weekly_reset"] = reset_raw or None
+
+            result = {
+                "ok": True,
+                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "pools": list(pools_map.values()),
+            }
+            self._quota_cache = result
+            self._quota_cache_ts = now
+            return result
+        except Exception as exc:
+            return {"ok": False, "error": str(exc), "pools": []}
 
     def get_lock(self, session_id: str) -> asyncio.Lock:
         if session_id not in self._session_locks:

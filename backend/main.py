@@ -488,7 +488,9 @@ async def chat_stream(
                         usage=ev.get("usage") or {},
                         duration_seconds=float(ev.get("duration_seconds") or 0.0),
                         status=ev.get("status") or "SUCCESS",
+                        model_alias=model_alias,
                     )
+                    runner.notify_quota_changed()
                     updated_session = db.get_session(session_id, user_id=user["id"])
                     yield _sse(
                         "done",
@@ -577,6 +579,86 @@ async def system_healthcheck(_admin: dict[str, Any] = Depends(require_admin)) ->
     ws = Path(str(settings["workspace"])).resolve()
     ws.mkdir(parents=True, exist_ok=True)
     return await runner.run_healthcheck(ws)
+
+
+async def _build_quota_snapshot(force: bool = False) -> dict[str, Any]:
+    quota = await runner.fetch_quota(force=force)
+    per_model = db.get_per_model_usage()
+    pool_by_model: dict[str, dict[str, Any]] = {}
+    for p in quota.get("pools", []):
+        for m_id in p.get("models", []):
+            pool_by_model[m_id] = p
+
+    models_view: list[dict[str, Any]] = []
+    for m in get_public_models():
+        m_id = m["id"]
+        usage = per_model.get(
+            m_id,
+            {
+                "turns": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "thinking_tokens": 0,
+                "total_tokens": 0,
+                "last_used_at": None,
+            },
+        )
+        pool = pool_by_model.get(m_id, {})
+        models_view.append(
+            {
+                "id": m_id,
+                "name": m["name"],
+                "tagline": m["tagline"],
+                "pool_id": pool.get("id", "core"),
+                "pool_label": pool.get("label", "AgyDeck Pool"),
+                "five_hour_remaining": pool.get("five_hour_remaining"),
+                "five_hour_reset": pool.get("five_hour_reset"),
+                "weekly_remaining": pool.get("weekly_remaining"),
+                "weekly_reset": pool.get("weekly_reset"),
+                **usage,
+            }
+        )
+    return {
+        "ok": quota.get("ok", False),
+        "error": quota.get("error"),
+        "updated_at": quota.get("updated_at"),
+        "pools": quota.get("pools", []),
+        "models": models_view,
+    }
+
+
+@app.get("/api/system/quota")
+async def system_quota(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    return await _build_quota_snapshot(force=True)
+
+
+@app.get("/api/system/quota/stream")
+async def system_quota_stream(token: str = Query(default="")) -> StreamingResponse:
+    # EventSource cannot set custom headers, so accept Bearer token via query param
+    payload = decode_session_token(token.strip(), db.get_jwt_secret())
+    if not payload or not payload.get("sub"):
+        raise HTTPException(status_code=401, detail="Unauthorized.")
+    user = db.get_user_by_id(str(payload["sub"]))
+    if not user or not user.get("is_active", True) or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Akses khusus Admin.")
+
+    async def quota_events():
+        first = True
+        while True:
+            snapshot = await _build_quota_snapshot(force=first)
+            first = False
+            yield _sse("quota", snapshot)
+            await runner.wait_for_quota_event(timeout=15.0)
+
+    return StreamingResponse(
+        quota_events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.get("/api/admin/users")

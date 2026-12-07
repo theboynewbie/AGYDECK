@@ -113,6 +113,10 @@ class Database:
                 conn.execute("ALTER TABLE sessions ADD COLUMN user_id TEXT")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id, updated_at)")
 
+            msg_cols = {row["name"] for row in conn.execute("PRAGMA table_info(messages)").fetchall()}
+            if "model_alias" not in msg_cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN model_alias TEXT DEFAULT ''")
+
     def _slugify_username(self, raw: str) -> str:
         cleaned = "".join(c if c.isalnum() or c in "._-" else "" for c in raw.strip().lower())
         return cleaned[:24] if len(cleaned) >= 3 else f"user{secrets.token_hex(3)}"
@@ -555,6 +559,7 @@ class Database:
         usage: dict[str, Any] | None = None,
         duration_seconds: float = 0.0,
         status: str = "SUCCESS",
+        model_alias: str = "",
     ) -> dict[str, Any]:
         msg_id = str(uuid.uuid4())
         now = _utc_now()
@@ -563,9 +568,9 @@ class Database:
                 """
                 INSERT INTO messages (
                     id, session_id, role, content, thoughts, tool_events,
-                    usage_json, duration_seconds, status, created_at
+                    usage_json, duration_seconds, status, created_at, model_alias
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     msg_id,
@@ -578,6 +583,7 @@ class Database:
                     duration_seconds,
                     status,
                     now,
+                    model_alias,
                 ),
             )
             conn.execute(
@@ -595,7 +601,47 @@ class Database:
             "duration_seconds": duration_seconds,
             "status": status,
             "created_at": now,
+            "model_alias": model_alias,
         }
+
+    def get_per_model_usage(self) -> dict[str, dict[str, Any]]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT m.model_alias, s.model AS session_model, m.usage_json, m.duration_seconds, m.created_at
+                FROM messages m
+                LEFT JOIN sessions s ON s.id = m.session_id
+                WHERE m.role = 'assistant'
+                """
+            ).fetchall()
+
+        stats: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            alias = (r["model_alias"] or r["session_model"] or "falcon").strip().lower()
+            entry = stats.setdefault(
+                alias,
+                {
+                    "turns": 0,
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "thinking_tokens": 0,
+                    "total_tokens": 0,
+                    "last_used_at": None,
+                },
+            )
+            entry["turns"] += 1
+            try:
+                u = json.loads(r["usage_json"] or "{}")
+            except json.JSONDecodeError:
+                u = {}
+            entry["input_tokens"] += int(u.get("input_tokens") or 0)
+            entry["output_tokens"] += int(u.get("output_tokens") or 0)
+            entry["thinking_tokens"] += int(u.get("thinking_tokens") or 0)
+            entry["total_tokens"] += int(u.get("total_tokens") or 0)
+            ts = r["created_at"]
+            if ts and (not entry["last_used_at"] or ts > entry["last_used_at"]):
+                entry["last_used_at"] = ts
+        return stats
 
     # --- Real usage summary ---
     def get_usage_stats(self) -> dict[str, Any]:

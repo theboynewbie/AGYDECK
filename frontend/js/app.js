@@ -13,6 +13,7 @@
     sandbox: true,
     streaming: false,
     abortController: null,
+    quotaEventSource: null,
     renameTargetId: null,
     editUserTargetId: null,
     resetPwdTargetId: null,
@@ -65,6 +66,10 @@
     refreshStatusBtn: document.getElementById("refreshStatusBtn"),
     healthcheckBtn: document.getElementById("healthcheckBtn"),
     healthcheckBanner: document.getElementById("healthcheckBanner"),
+    quotaUpdatedText: document.getElementById("quotaUpdatedText"),
+    quotaLiveBadge: document.getElementById("quotaLiveBadge"),
+    quotaPoolsGrid: document.getElementById("quotaPoolsGrid"),
+    quotaModelsBody: document.getElementById("quotaModelsBody"),
 
     settingsForm: document.getElementById("settingsForm"),
     setModel: document.getElementById("setModel"),
@@ -224,13 +229,18 @@
     });
     el.chatToolbar.hidden = viewName !== "chat";
 
+    if (viewName !== "runtime") {
+      stopQuotaStream();
+    }
+
     if (viewName === "chat") {
       el.pageTitle.textContent = state.activeSession ? state.activeSession.title : "Chat Console";
       el.pageSubtitle.textContent = "AgyDeck AI Streaming Interface";
     } else if (viewName === "runtime") {
       el.pageTitle.textContent = "Server & Runtime";
-      el.pageSubtitle.textContent = "Telemetri host dan status AgyDeck Engine";
+      el.pageSubtitle.textContent = "Telemetri host dan monitoring kuota real-time";
       loadSystemStatus();
+      startQuotaStream();
     } else if (viewName === "settings") {
       el.pageTitle.textContent = "Pengaturan Model";
       el.pageSubtitle.textContent = "Default model AgyDeck, effort, sandbox, dan workspace";
@@ -709,6 +719,136 @@
     }
   }
 
+  function quotaLevelClass(pct) {
+    if (pct === null || pct === undefined) return "";
+    if (pct >= 50) return "is-high";
+    if (pct >= 20) return "is-mid";
+    return "is-low";
+  }
+
+  function formatResetCountdown(isoStr) {
+    if (!isoStr) return "Reset otomatis sesuai siklus";
+    const target = new Date(isoStr);
+    if (Number.isNaN(target.getTime())) return "";
+    const diffMs = target.getTime() - Date.now();
+    if (diffMs <= 0) return "Reset segera";
+    const totalMins = Math.floor(diffMs / 60000);
+    const days = Math.floor(totalMins / 1440);
+    const hours = Math.floor((totalMins % 1440) / 60);
+    const mins = totalMins % 60;
+    const parts = [];
+    if (days > 0) parts.push(`${days}h`);
+    if (hours > 0) parts.push(`${hours}j`);
+    parts.push(`${mins}m`);
+    return `Reset dalam ${parts.join(" ")}`;
+  }
+
+  function renderQuotaSnapshot(data) {
+    if (!data || !data.ok) {
+      el.quotaUpdatedText.textContent = data?.error || "Gagal memuat kuota.";
+      el.quotaLiveBadge.classList.remove("is-admin");
+      el.quotaLiveBadge.textContent = "Offline";
+      return;
+    }
+
+    const nowStr = new Date().toLocaleTimeString("id-ID", { hour12: false });
+    el.quotaUpdatedText.textContent = `Live stream aktif · Diperbarui otomatis pukul ${nowStr}`;
+    el.quotaLiveBadge.classList.add("is-admin");
+    el.quotaLiveBadge.textContent = "Live SSE";
+
+    el.quotaPoolsGrid.innerHTML = "";
+    (data.pools || []).forEach((pool) => {
+      const card = document.createElement("article");
+      card.className = "panel-card";
+      const modelLabels = (pool.models || [])
+        .map((id) => getModelById(id)?.short || id)
+        .join(" · ");
+
+      const fh = pool.five_hour_remaining;
+      const wk = pool.weekly_remaining;
+
+      card.innerHTML = `
+        <h3>${pool.label} (${modelLabels})</h3>
+        <div class="quota-row">
+          <div class="quota-row-head">
+            <span>Limit 5 Jam Tersisa</span>
+            <span class="quota-pct">${fh !== null && fh !== undefined ? fh + "%" : "-"}</span>
+          </div>
+          <div class="meter"><div class="meter-fill ${quotaLevelClass(fh)}" style="width: ${fh ?? 0}%"></div></div>
+          <span class="metric-foot">${formatResetCountdown(pool.five_hour_reset)}</span>
+        </div>
+        <div class="quota-row">
+          <div class="quota-row-head">
+            <span>Limit Mingguan Tersisa</span>
+            <span class="quota-pct">${wk !== null && wk !== undefined ? wk + "%" : "-"}</span>
+          </div>
+          <div class="meter"><div class="meter-fill ${quotaLevelClass(wk)}" style="width: ${wk ?? 0}%"></div></div>
+          <span class="metric-foot">${formatResetCountdown(pool.weekly_reset)}</span>
+        </div>
+      `;
+      el.quotaPoolsGrid.append(card);
+    });
+
+    el.quotaModelsBody.innerHTML = "";
+    (data.models || []).forEach((m) => {
+      const tr = document.createElement("tr");
+      const fh = m.five_hour_remaining;
+      const wk = m.weekly_remaining;
+      tr.innerHTML = `
+        <td>
+          <div class="table-user-cell">
+            <span class="table-user-name"></span>
+            <span class="table-user-email"></span>
+          </div>
+        </td>
+        <td>
+          <div class="quota-inline-bar">
+            <div class="meter"><div class="meter-fill ${quotaLevelClass(fh)}" style="width: ${fh ?? 0}%"></div></div>
+            <span class="quota-pct">${fh !== null && fh !== undefined ? fh + "%" : "-"}</span>
+          </div>
+        </td>
+        <td>
+          <div class="quota-inline-bar">
+            <div class="meter"><div class="meter-fill ${quotaLevelClass(wk)}" style="width: ${wk ?? 0}%"></div></div>
+            <span class="quota-pct">${wk !== null && wk !== undefined ? wk + "%" : "-"}</span>
+          </div>
+        </td>
+        <td>${(m.turns || 0).toLocaleString("id-ID")}x</td>
+        <td>${(m.total_tokens || 0).toLocaleString("id-ID")}</td>
+      `;
+      tr.querySelector(".table-user-name").textContent = m.name;
+      tr.querySelector(".table-user-email").textContent = m.tagline;
+      el.quotaModelsBody.append(tr);
+    });
+  }
+
+  function startQuotaStream() {
+    stopQuotaStream();
+    if (!state.token || !state.user || state.user.role !== "admin") return;
+    const url = `/api/system/quota/stream?token=${encodeURIComponent(state.token)}`;
+    const es = new EventSource(url);
+    state.quotaEventSource = es;
+
+    es.addEventListener("quota", (evt) => {
+      try {
+        const snapshot = JSON.parse(evt.data);
+        renderQuotaSnapshot(snapshot);
+      } catch (_) {}
+    });
+
+    es.onerror = () => {
+      el.quotaLiveBadge.classList.remove("is-admin");
+      el.quotaLiveBadge.textContent = "Reconnecting...";
+    };
+  }
+
+  function stopQuotaStream() {
+    if (state.quotaEventSource) {
+      state.quotaEventSource.close();
+      state.quotaEventSource = null;
+    }
+  }
+
   async function loadSystemStatus() {
     try {
       const res = await apiFetch("/api/system/status");
@@ -988,7 +1128,13 @@
 
   el.stopBtn.addEventListener("click", stopStreaming);
 
-  el.refreshStatusBtn.addEventListener("click", loadSystemStatus);
+  el.refreshStatusBtn.addEventListener("click", async () => {
+    loadSystemStatus();
+    try {
+      const res = await apiFetch("/api/system/quota");
+      renderQuotaSnapshot(await res.json());
+    } catch (_) {}
+  });
   el.healthcheckBtn.addEventListener("click", async () => {
     el.healthcheckBtn.disabled = true;
     el.healthcheckBanner.hidden = false;
@@ -1164,6 +1310,7 @@
   });
 
   el.logoutBtn.addEventListener("click", () => {
+    stopQuotaStream();
     handleUnauthorized();
   });
 

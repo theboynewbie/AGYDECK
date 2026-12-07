@@ -1125,6 +1125,72 @@ select:disabled {
   transition: width 220ms ease;
 }
 
+.meter-fill.is-high {
+  background: var(--success);
+}
+
+.meter-fill.is-mid {
+  background: var(--warning);
+}
+
+.meter-fill.is-low {
+  background: var(--danger);
+}
+
+.quota-section {
+  margin-bottom: 8px;
+}
+
+.quota-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.quota-head h3 {
+  margin: 0 0 2px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.quota-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.quota-row:last-child {
+  margin-bottom: 0;
+}
+
+.quota-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 13px;
+}
+
+.quota-pct {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.quota-inline-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 120px;
+}
+
+.quota-inline-bar .meter {
+  flex: 1;
+  margin: 0;
+}
+
 .metric-foot {
   font-size: 12px;
   color: var(--text-muted);
