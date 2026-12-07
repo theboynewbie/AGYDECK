@@ -72,7 +72,9 @@
     activeSessionMeta: document.getElementById("activeSessionMeta"),
 
     refreshStatusBtn: document.getElementById("refreshStatusBtn"),
+    cleanupUploadsBtn: document.getElementById("cleanupUploadsBtn"),
     healthcheckBtn: document.getElementById("healthcheckBtn"),
+    offlineBanner: document.getElementById("offlineBanner"),
     healthcheckBanner: document.getElementById("healthcheckBanner"),
     quotaUpdatedText: document.getElementById("quotaUpdatedText"),
     quotaLiveBadge: document.getElementById("quotaLiveBadge"),
@@ -364,7 +366,27 @@
 
     const footer = document.createElement("div");
     footer.className = "msg-footer";
-    if (!isUser) {
+    if (isUser) {
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "msg-copy-btn";
+      editBtn.setAttribute("aria-label", "Edit prompt");
+      editBtn.title = "Edit & kirim ulang";
+      editBtn.innerHTML =
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>';
+      editBtn.addEventListener("click", () => {
+        if (state.streaming) return;
+        el.promptInput.value = msg.content || "";
+        autoResizeTextarea();
+        if (msg.attachments && msg.attachments.length) {
+          state.pendingAttachments = [...msg.attachments];
+          renderAttachmentBar();
+        }
+        el.promptInput.focus();
+        showToast("Prompt dimuat ke kotak input.");
+      });
+      headRight.append(editBtn);
+    } else {
       const parts = [];
       if (msg.duration_seconds) parts.push(`${msg.duration_seconds}s`);
       if (msg.usage && msg.usage.total_tokens) parts.push(`${msg.usage.total_tokens.toLocaleString("id-ID")} tokens`);
@@ -401,7 +423,27 @@
 
     headRight.append(footer);
 
-    if (!isUser) {
+    if (isUser) {
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "msg-copy-btn";
+      editBtn.setAttribute("aria-label", "Edit prompt");
+      editBtn.title = "Edit & kirim ulang";
+      editBtn.innerHTML =
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>';
+      editBtn.addEventListener("click", () => {
+        if (state.streaming) return;
+        el.promptInput.value = msg.content || "";
+        autoResizeTextarea();
+        if (msg.attachments && msg.attachments.length) {
+          state.pendingAttachments = [...msg.attachments];
+          renderAttachmentBar();
+        }
+        el.promptInput.focus();
+        showToast("Prompt dimuat ke kotak input.");
+      });
+      headRight.append(editBtn);
+    } else {
       const regenBtn = document.createElement("button");
       regenBtn.type = "button";
       regenBtn.className = "msg-copy-btn";
@@ -1161,7 +1203,7 @@
     try {
       const res = await apiFetch("/api/system/status");
       const data = await res.json();
-      const { host, cli, usage, workspace, auth_enabled } = data;
+      const { host, cli, usage, uploads, workspace, auth_enabled } = data;
 
       el.cliStatusPill.classList.remove("is-ready", "is-demo", "is-offline");
       if (cli.demo_mode) {
@@ -1195,6 +1237,10 @@
       document.getElementById("infoCliBin").textContent = cli.binary_path || "Tidak ditemukan";
       document.getElementById("infoCliVer").textContent = cli.demo_mode ? "Demo Mode" : (cli.version || "-");
       document.getElementById("infoWorkspace").textContent = workspace;
+      const upEl = document.getElementById("infoUploads");
+      if (upEl && uploads) {
+        upEl.textContent = `${uploads.files_count} file (${uploads.size_label})`;
+      }
       document.getElementById("infoAuth").textContent = auth_enabled ? "Aktif (Token)" : "Nonaktif (Lokal)";
 
       document.getElementById("infoSessions").textContent = String(usage.sessions_count);
@@ -1513,6 +1559,34 @@
   });
 
   el.stopBtn.addEventListener("click", stopStreaming);
+
+  if (el.cleanupUploadsBtn) {
+    el.cleanupUploadsBtn.addEventListener("click", async () => {
+      el.cleanupUploadsBtn.disabled = true;
+      try {
+        const res = await apiFetch("/api/system/cleanup-uploads", { method: "POST" });
+        const data = await res.json();
+        const upEl = document.getElementById("infoUploads");
+        if (upEl && data.uploads) {
+          upEl.textContent = `${data.uploads.files_count} file (${data.uploads.size_label})`;
+        }
+        showToast(`Pembersihan selesai (${data.removed_files} file lama dihapus).`);
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        el.cleanupUploadsBtn.disabled = false;
+      }
+    });
+  }
+
+  function syncOnlineBanner() {
+    if (el.offlineBanner) {
+      el.offlineBanner.hidden = navigator.onLine !== false;
+    }
+  }
+  window.addEventListener("online", syncOnlineBanner);
+  window.addEventListener("offline", syncOnlineBanner);
+  syncOnlineBanner();
 
   el.refreshStatusBtn.addEventListener("click", async () => {
     loadSystemStatus();

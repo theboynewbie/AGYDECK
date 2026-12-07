@@ -64,6 +64,24 @@ def _check_auth_rate_limit(request: Request, action: str, max_attempts: int = 10
     _AUTH_RATE_BUCKETS[key] = attempts
 
 
+def get_uploads_stats() -> dict[str, Any]:
+    root = _get_uploads_root()
+    total_bytes = 0
+    files_count = 0
+    for fpath in root.rglob("*"):
+        if fpath.is_file():
+            try:
+                total_bytes += fpath.stat().st_size
+                files_count += 1
+            except OSError:
+                pass
+    return {
+        "files_count": files_count,
+        "total_bytes": total_bytes,
+        "size_label": _format_size(total_bytes),
+    }
+
+
 def cleanup_old_uploads(max_age_days: int = 7) -> int:
     root = _get_uploads_root()
     cutoff = time.time() - (max_age_days * 86400)
@@ -859,6 +877,7 @@ async def system_status(_admin: dict[str, Any] = Depends(require_admin)) -> dict
         },
         "cli": cli_info,
         "usage": usage_stats,
+        "uploads": get_uploads_stats(),
         "workspace": str(ws),
         "auth_enabled": True,
     }
@@ -875,7 +894,7 @@ async def system_healthcheck(_admin: dict[str, Any] = Depends(require_admin)) ->
 @app.post("/api/system/cleanup-uploads")
 async def system_cleanup_uploads(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     removed = cleanup_old_uploads(max_age_days=7)
-    return {"ok": True, "removed_files": removed}
+    return {"ok": True, "removed_files": removed, "uploads": get_uploads_stats()}
 
 
 async def _build_quota_snapshot(force: bool = False) -> dict[str, Any]:
