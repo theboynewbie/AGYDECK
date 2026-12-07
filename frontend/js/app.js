@@ -14,6 +14,9 @@
     streaming: false,
     abortController: null,
     renameTargetId: null,
+    editUserTargetId: null,
+    resetPwdTargetId: null,
+    lastGeneratedPwd: "",
   };
 
   const el = {
@@ -26,7 +29,9 @@
     sessionList: document.getElementById("sessionList"),
     cliStatusPill: document.getElementById("cliStatusPill"),
     cliStatusText: document.getElementById("cliStatusText"),
+    openAccountBtn: document.getElementById("openAccountBtn"),
     userNameText: document.getElementById("userNameText"),
+    userHandleText: document.getElementById("userHandleText"),
     userRoleBadge: document.getElementById("userRoleBadge"),
     logoutBtn: document.getElementById("logoutBtn"),
     themeToggleBtn: document.getElementById("themeToggleBtn"),
@@ -45,6 +50,7 @@
       chat: document.getElementById("view-chat"),
       runtime: document.getElementById("view-runtime"),
       settings: document.getElementById("view-settings"),
+      account: document.getElementById("view-account"),
       users: document.getElementById("view-users"),
     },
 
@@ -72,6 +78,40 @@
 
     refreshUsersBtn: document.getElementById("refreshUsersBtn"),
     usersTableBody: document.getElementById("usersTableBody"),
+
+    profileForm: document.getElementById("profileForm"),
+    accName: document.getElementById("accName"),
+    accUsername: document.getElementById("accUsername"),
+    accEmail: document.getElementById("accEmail"),
+    profileFeedback: document.getElementById("profileFeedback"),
+
+    passwordForm: document.getElementById("passwordForm"),
+    currentPasswordField: document.getElementById("currentPasswordField"),
+    accCurrentPwd: document.getElementById("accCurrentPwd"),
+    accNewPwd: document.getElementById("accNewPwd"),
+    accConfirmPwd: document.getElementById("accConfirmPwd"),
+    passwordError: document.getElementById("passwordError"),
+    passwordFeedback: document.getElementById("passwordFeedback"),
+
+    editUserModal: document.getElementById("editUserModal"),
+    editUserForm: document.getElementById("editUserForm"),
+    editUserName: document.getElementById("editUserName"),
+    editUserUsername: document.getElementById("editUserUsername"),
+    editUserEmail: document.getElementById("editUserEmail"),
+    editUserRole: document.getElementById("editUserRole"),
+    editUserActive: document.getElementById("editUserActive"),
+    editUserError: document.getElementById("editUserError"),
+    cancelEditUserBtn: document.getElementById("cancelEditUserBtn"),
+
+    resetPwdModal: document.getElementById("resetPwdModal"),
+    resetPwdForm: document.getElementById("resetPwdForm"),
+    resetPwdSubtitle: document.getElementById("resetPwdSubtitle"),
+    resetPwdInput: document.getElementById("resetPwdInput"),
+    resetPwdResult: document.getElementById("resetPwdResult"),
+    resetPwdError: document.getElementById("resetPwdError"),
+    cancelResetPwdBtn: document.getElementById("cancelResetPwdBtn"),
+    copyResetPwdBtn: document.getElementById("copyResetPwdBtn"),
+    submitResetPwdBtn: document.getElementById("submitResetPwdBtn"),
 
     renameModal: document.getElementById("renameModal"),
     renameForm: document.getElementById("renameForm"),
@@ -138,14 +178,30 @@
     state.user = user;
     const isAdmin = Boolean(user && user.role === "admin");
     el.userNameText.textContent = user ? user.name : "-";
+    el.userHandleText.textContent = user && user.username ? `@${user.username}` : "";
     el.userRoleBadge.textContent = isAdmin ? "Admin" : "User";
     el.userRoleBadge.classList.toggle("is-admin", isAdmin);
     document.querySelectorAll(".admin-only").forEach((node) => {
       node.hidden = !isAdmin;
     });
-    if (!isAdmin && state.view !== "chat") {
+    if (!isAdmin && !["chat", "account"].includes(state.view)) {
       switchView("chat");
     }
+  }
+
+  function populateAccountForm() {
+    if (!state.user) return;
+    el.accName.value = state.user.name || "";
+    el.accUsername.value = state.user.username || "";
+    el.accEmail.value = state.user.email || "";
+    el.currentPasswordField.hidden = state.user.has_password === false;
+    el.accCurrentPwd.required = state.user.has_password !== false;
+    el.accCurrentPwd.value = "";
+    el.accNewPwd.value = "";
+    el.accConfirmPwd.value = "";
+    el.passwordError.hidden = true;
+    el.profileFeedback.textContent = "";
+    el.passwordFeedback.textContent = "";
   }
 
   function closeMobileDrawer() {
@@ -155,7 +211,8 @@
   }
 
   function switchView(viewName) {
-    if (viewName !== "chat" && (!state.user || state.user.role !== "admin")) {
+    const allowedForUser = ["chat", "account"];
+    if (!allowedForUser.includes(viewName) && (!state.user || state.user.role !== "admin")) {
       showToast("Fitur ini khusus Admin.");
       viewName = "chat";
     }
@@ -179,9 +236,13 @@
       el.pageTitle.textContent = "Pengaturan Model";
       el.pageSubtitle.textContent = "Default model AgyDeck, effort, sandbox, dan workspace";
       loadSettings();
+    } else if (viewName === "account") {
+      el.pageTitle.textContent = "Akun Saya";
+      el.pageSubtitle.textContent = "Kelola nama, username, email, dan kata sandi Anda";
+      populateAccountForm();
     } else if (viewName === "users") {
       el.pageTitle.textContent = "Kelola Pengguna";
-      el.pageSubtitle.textContent = "Daftar akun terdaftar dan pengaturan hak akses";
+      el.pageSubtitle.textContent = "Atur profil, role, status, dan reset kata sandi pengguna";
       loadUsers();
     }
     closeMobileDrawer();
@@ -741,52 +802,66 @@
           <td><div class="table-actions"></div></td>
         `;
         tr.querySelector(".table-user-name").textContent = u.name + (isSelf ? " (Anda)" : "");
-        tr.querySelector(".table-user-email").textContent = u.email;
+        tr.querySelector(".table-user-email").textContent = `@${u.username || "-"} · ${u.email}`;
         tr.children[1].textContent = u.auth_provider || "Email";
         tr.querySelector(".role-badge").textContent = u.role === "admin" ? "Admin" : "User";
         tr.children[3].textContent = String(u.session_count || 0);
         tr.children[4].textContent = u.is_active ? "Aktif" : "Nonaktif";
 
         const actions = tr.querySelector(".table-actions");
-        if (!isSelf) {
-          const roleBtn = document.createElement("button");
-          roleBtn.type = "button";
-          roleBtn.className = "btn-subtle btn-xs";
-          roleBtn.textContent = u.role === "admin" ? "Jadikan User" : "Jadikan Admin";
-          roleBtn.addEventListener("click", async () => {
-            try {
-              await apiFetch(`/api/admin/users/${u.id}`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ role: u.role === "admin" ? "user" : "admin" }),
-              });
-              showToast(`Role ${u.name} diperbarui.`);
-              loadUsers();
-            } catch (err) {
-              showToast(err.message);
-            }
-          });
 
-          const statusBtn = document.createElement("button");
-          statusBtn.type = "button";
-          statusBtn.className = u.is_active ? "btn-danger btn-xs" : "btn-primary btn-xs";
-          statusBtn.textContent = u.is_active ? "Nonaktifkan" : "Aktifkan";
-          statusBtn.addEventListener("click", async () => {
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "btn-subtle btn-xs";
+        editBtn.textContent = "Edit";
+        editBtn.addEventListener("click", () => {
+          state.editUserTargetId = u.id;
+          el.editUserName.value = u.name || "";
+          el.editUserUsername.value = u.username || "";
+          el.editUserEmail.value = u.email || "";
+          el.editUserRole.value = u.role || "user";
+          el.editUserActive.checked = Boolean(u.is_active);
+          el.editUserRole.disabled = isSelf;
+          el.editUserActive.disabled = isSelf;
+          el.editUserError.hidden = true;
+          el.editUserModal.hidden = false;
+          el.editUserName.focus();
+        });
+
+        const resetBtn = document.createElement("button");
+        resetBtn.type = "button";
+        resetBtn.className = "btn-subtle btn-xs";
+        resetBtn.textContent = "Reset Sandi";
+        resetBtn.addEventListener("click", () => {
+          state.resetPwdTargetId = u.id;
+          state.lastGeneratedPwd = "";
+          el.resetPwdSubtitle.textContent = `Atur ulang kata sandi untuk ${u.name} (@${u.username || u.email}).`;
+          el.resetPwdInput.value = "";
+          el.resetPwdResult.hidden = true;
+          el.resetPwdError.hidden = true;
+          el.copyResetPwdBtn.hidden = true;
+          el.resetPwdModal.hidden = false;
+          el.resetPwdInput.focus();
+        });
+
+        actions.append(editBtn, resetBtn);
+
+        if (!isSelf) {
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn-danger btn-xs";
+          delBtn.textContent = "Hapus";
+          delBtn.addEventListener("click", async () => {
+            if (!confirm(`Hapus akun "${u.name}" (@${u.username}) beserta seluruh sesi chat-nya?`)) return;
             try {
-              await apiFetch(`/api/admin/users/${u.id}`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ is_active: !u.is_active }),
-              });
-              showToast(`Status ${u.name} diperbarui.`);
+              await apiFetch(`/api/admin/users/${u.id}`, { method: "DELETE" });
+              showToast(`Akun ${u.name} dihapus.`);
               loadUsers();
             } catch (err) {
               showToast(err.message);
             }
           });
-          actions.append(roleBtn, statusBtn);
-        } else {
-          actions.textContent = "-";
+          actions.append(delBtn);
         }
         el.usersTableBody.append(tr);
       });
@@ -957,7 +1032,133 @@
     }
   });
 
+  el.openAccountBtn.addEventListener("click", () => switchView("account"));
   el.refreshUsersBtn.addEventListener("click", loadUsers);
+
+  el.profileForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.profileFeedback.textContent = "Menyimpan...";
+    try {
+      const res = await apiFetch("/api/account/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: el.accName.value.trim(),
+          username: el.accUsername.value.trim(),
+          email: el.accEmail.value.trim(),
+        }),
+      });
+      const { user } = await res.json();
+      applyRoleUI(user);
+      el.profileFeedback.textContent = "Profil diperbarui.";
+      showToast("Profil akun berhasil disimpan.");
+      setTimeout(() => { el.profileFeedback.textContent = ""; }, 2500);
+    } catch (err) {
+      el.profileFeedback.textContent = err.message;
+    }
+  });
+
+  el.passwordForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    el.passwordError.hidden = true;
+    el.passwordFeedback.textContent = "";
+    if (el.accNewPwd.value !== el.accConfirmPwd.value) {
+      el.passwordError.textContent = "Konfirmasi kata sandi baru tidak cocok.";
+      el.passwordError.hidden = false;
+      return;
+    }
+    try {
+      await apiFetch("/api/account/password", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          current_password: el.accCurrentPwd.value,
+          new_password: el.accNewPwd.value,
+        }),
+      });
+      if (state.user) state.user.has_password = true;
+      populateAccountForm();
+      el.passwordFeedback.textContent = "Kata sandi berhasil diperbarui.";
+      showToast("Kata sandi berhasil diperbarui.");
+    } catch (err) {
+      el.passwordError.textContent = err.message;
+      el.passwordError.hidden = false;
+    }
+  });
+
+  el.cancelEditUserBtn.addEventListener("click", () => {
+    el.editUserModal.hidden = true;
+  });
+
+  el.editUserForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.editUserTargetId) return;
+    el.editUserError.hidden = true;
+    try {
+      const res = await apiFetch(`/api/admin/users/${state.editUserTargetId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: el.editUserName.value.trim(),
+          username: el.editUserUsername.value.trim(),
+          email: el.editUserEmail.value.trim(),
+          role: el.editUserRole.value,
+          is_active: el.editUserActive.checked,
+        }),
+      });
+      const { user } = await res.json();
+      if (state.user && user.id === state.user.id) {
+        applyRoleUI(user);
+      }
+      el.editUserModal.hidden = true;
+      showToast(`Akun ${user.name} diperbarui.`);
+      loadUsers();
+    } catch (err) {
+      el.editUserError.textContent = err.message;
+      el.editUserError.hidden = false;
+    }
+  });
+
+  el.cancelResetPwdBtn.addEventListener("click", () => {
+    el.resetPwdModal.hidden = true;
+  });
+
+  el.copyResetPwdBtn.addEventListener("click", async () => {
+    if (!state.lastGeneratedPwd) return;
+    try {
+      await navigator.clipboard.writeText(state.lastGeneratedPwd);
+      showToast("Kata sandi baru disalin.");
+    } catch (_) {
+      showToast("Gagal menyalin.");
+    }
+  });
+
+  el.resetPwdForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.resetPwdTargetId) return;
+    el.resetPwdError.hidden = true;
+    el.resetPwdResult.hidden = true;
+    el.submitResetPwdBtn.disabled = true;
+    try {
+      const res = await apiFetch(`/api/admin/users/${state.resetPwdTargetId}/reset-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ new_password: el.resetPwdInput.value.trim() }),
+      });
+      const data = await res.json();
+      state.lastGeneratedPwd = data.temporary_password;
+      el.resetPwdResult.textContent = `Kata sandi baru: ${data.temporary_password}`;
+      el.resetPwdResult.hidden = false;
+      el.copyResetPwdBtn.hidden = false;
+      el.resetPwdInput.value = "";
+      showToast("Kata sandi berhasil direset.");
+    } catch (err) {
+      el.resetPwdError.textContent = err.message;
+      el.resetPwdError.hidden = false;
+    } finally {
+      el.submitResetPwdBtn.disabled = false;
+    }
+  });
 
   el.logoutBtn.addEventListener("click", () => {
     handleUnauthorized();
@@ -996,6 +1197,8 @@
     }
     if (e.key === "Escape") {
       el.renameModal.hidden = true;
+      el.editUserModal.hidden = true;
+      el.resetPwdModal.hidden = true;
       closeMobileDrawer();
     }
   });

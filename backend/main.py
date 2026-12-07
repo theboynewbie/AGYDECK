@@ -58,18 +58,38 @@ def require_admin(user: dict[str, Any] = Depends(get_current_user)) -> dict[str,
 # --- Request schemas ---
 class RegisterRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
+    username: str = Field(default="", max_length=32)
     email: str = Field(..., min_length=5, max_length=160)
     password: str = Field(..., min_length=6, max_length=128)
 
 
 class LoginRequest(BaseModel):
-    email: str = Field(..., min_length=3, max_length=160)
+    identifier: str = Field(default="", max_length=160)
+    email: str = Field(default="", max_length=160)
     password: str = Field(..., min_length=1, max_length=128)
 
 
+class ProfileUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=80)
+    username: str | None = Field(default=None, min_length=3, max_length=32)
+    email: str | None = Field(default=None, min_length=5, max_length=160)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(default="", max_length=128)
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
 class AdminUserUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=80)
+    username: str | None = Field(default=None, min_length=3, max_length=32)
+    email: str | None = Field(default=None, min_length=5, max_length=160)
     role: str | None = Field(default=None, pattern="^(admin|user)$")
     is_active: bool | None = None
+
+
+class AdminResetPasswordRequest(BaseModel):
+    new_password: str = Field(default="", max_length=128)
 
 
 class SessionCreate(BaseModel):
@@ -116,16 +136,28 @@ async def auth_register(body: RegisterRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Format email tidak valid.")
     if db.get_user_by_email(email):
         raise HTTPException(status_code=409, detail="Email sudah terdaftar. Silakan masuk.")
-    # Always register as standard 'user' (never admin)
-    user = db.create_user(email=email, name=body.name, password=body.password, role="user")
+    try:
+        # Always register as standard 'user' (never admin)
+        user = db.create_user(
+            email=email,
+            name=body.name,
+            password=body.password,
+            username=body.username,
+            role="user",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return {"token": _issue_token(user), "user": user}
 
 
 @app.post("/api/auth/login")
 async def auth_login(body: LoginRequest) -> dict[str, Any]:
-    user_record = db.get_user_by_email(body.email, include_secret=True)
+    ident = (body.identifier or body.email).strip()
+    if not ident:
+        raise HTTPException(status_code=400, detail="Masukkan email atau username.")
+    user_record = db.get_user_by_identifier(ident, include_secret=True)
     if not user_record or not verify_password(body.password, user_record.get("password_hash", "")):
-        raise HTTPException(status_code=401, detail="Email atau kata sandi salah.")
+        raise HTTPException(status_code=401, detail="Email/username atau kata sandi salah.")
     if not user_record.get("is_active", True):
         raise HTTPException(status_code=403, detail="Akun Anda dinonaktifkan oleh admin.")
     user = db.get_user_by_id(user_record["id"])
@@ -136,6 +168,40 @@ async def auth_login(body: LoginRequest) -> dict[str, Any]:
 @app.get("/api/auth/me")
 async def auth_me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     return {"user": user}
+
+
+# --- Own Account Management (User & Admin) ---
+@app.put("/api/account/profile")
+async def update_own_profile(
+    body: ProfileUpdateRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    try:
+        updated = db.update_user_profile(
+            user_id=user["id"],
+            name=body.name,
+            username=body.username,
+            email=body.email,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"user": updated}
+
+
+@app.put("/api/account/password")
+async def change_own_password(
+    body: PasswordChangeRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    secret_record = db.get_user_by_id(user["id"], include_secret=True)
+    if not secret_record:
+        raise HTTPException(status_code=404, detail="Akun tidak ditemukan.")
+    existing_hash = secret_record.get("password_hash", "")
+    if existing_hash:
+        if not body.current_password or not verify_password(body.current_password, existing_hash):
+            raise HTTPException(status_code=400, detail="Kata sandi saat ini salah.")
+    db.update_user_password(user["id"], body.new_password)
+    return {"ok": True, "message": "Kata sandi berhasil diperbarui."}
 
 
 @app.get("/api/auth/google/login")
@@ -526,10 +592,58 @@ async def admin_update_user(
 ) -> dict[str, Any]:
     if user_id == admin["id"] and (body.role == "user" or body.is_active is False):
         raise HTTPException(status_code=400, detail="Anda tidak bisa menurunkan role atau menonaktifkan akun sendiri.")
-    updated = db.update_user_admin(user_id=user_id, role=body.role, is_active=body.is_active)
+    try:
+        updated = db.update_user_profile(
+            user_id=user_id,
+            name=body.name,
+            username=body.username,
+            email=body.email,
+            role=body.role,
+            is_active=body.is_active,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     if not updated:
         raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
     return {"user": updated}
+
+
+@app.post("/api/admin/users/{user_id}/reset-password")
+async def admin_reset_password(
+    user_id: str,
+    body: AdminResetPasswordRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    target = db.get_user_by_id(user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
+    new_pwd = body.new_password.strip()
+    generated = False
+    if not new_pwd:
+        new_pwd = secrets.token_urlsafe(9)
+        generated = True
+    elif len(new_pwd) < 6:
+        raise HTTPException(status_code=400, detail="Kata sandi minimal 6 karakter.")
+    db.update_user_password(user_id, new_pwd)
+    return {
+        "ok": True,
+        "generated": generated,
+        "temporary_password": new_pwd,
+        "user": target,
+    }
+
+
+@app.delete("/api/admin/users/{user_id}")
+async def admin_delete_user(
+    user_id: str,
+    admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    if user_id == admin["id"]:
+        raise HTTPException(status_code=400, detail="Anda tidak bisa menghapus akun Anda sendiri.")
+    deleted = db.delete_user(user_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
+    return {"deleted": True}
 
 
 # --- Frontend static serving ---

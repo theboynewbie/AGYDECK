@@ -51,6 +51,7 @@ class Database:
                 """
                 CREATE TABLE IF NOT EXISTS users (
                     id TEXT PRIMARY KEY,
+                    username TEXT,
                     email TEXT NOT NULL UNIQUE,
                     name TEXT NOT NULL,
                     password_hash TEXT DEFAULT '',
@@ -96,11 +97,44 @@ class Database:
                 ON messages(session_id, created_at);
                 """
             )
-            # Safe migration for existing databases without sessions.user_id
+            # Safe migration for existing databases without sessions.user_id or users.username
+            user_cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+            if "username" not in user_cols:
+                conn.execute("ALTER TABLE users ADD COLUMN username TEXT")
+            missing_un = conn.execute("SELECT id, email FROM users WHERE username IS NULL OR username = ''").fetchall()
+            for row in missing_un:
+                base_un = self._slugify_username(row["email"].split("@")[0])
+                unique_un = self._next_unique_username(conn, base_un)
+                conn.execute("UPDATE users SET username = ? WHERE id = ?", (unique_un, row["id"]))
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(LOWER(username))")
+
             cols = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()}
             if "user_id" not in cols:
                 conn.execute("ALTER TABLE sessions ADD COLUMN user_id TEXT")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id, updated_at)")
+
+    def _slugify_username(self, raw: str) -> str:
+        cleaned = "".join(c if c.isalnum() or c in "._-" else "" for c in raw.strip().lower())
+        return cleaned[:24] if len(cleaned) >= 3 else f"user{secrets.token_hex(3)}"
+
+    def _next_unique_username(self, conn: sqlite3.Connection, base: str, exclude_user_id: str | None = None) -> str:
+        candidate = base
+        idx = 1
+        while True:
+            if exclude_user_id:
+                row = conn.execute(
+                    "SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND id != ?",
+                    (candidate, exclude_user_id),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT id FROM users WHERE LOWER(username) = LOWER(?)",
+                    (candidate,),
+                ).fetchone()
+            if not row:
+                return candidate
+            candidate = f"{base[:20]}{idx}"
+            idx += 1
 
     def _ensure_admin_seed(self) -> None:
         if not config.admin_email or not config.admin_password:
@@ -111,13 +145,15 @@ class Database:
         now = _utc_now()
         admin_id = str(uuid.uuid4())
         with self._conn() as conn:
+            admin_un = self._next_unique_username(conn, self._slugify_username(config.admin_email.split("@")[0]))
             conn.execute(
                 """
-                INSERT INTO users (id, email, name, password_hash, google_sub, role, is_active, created_at)
-                VALUES (?, ?, ?, ?, NULL, 'admin', 1, ?)
+                INSERT INTO users (id, username, email, name, password_hash, google_sub, role, is_active, created_at)
+                VALUES (?, ?, ?, ?, ?, NULL, 'admin', 1, ?)
                 """,
                 (
                     admin_id,
+                    admin_un,
                     config.admin_email,
                     config.admin_name or "Administrator",
                     hash_password(config.admin_password),
@@ -145,10 +181,19 @@ class Database:
             return generated
 
     # --- Users ---
-    def get_user_by_id(self, user_id: str) -> dict[str, Any] | None:
+    def get_user_by_id(self, user_id: str, include_secret: bool = False) -> dict[str, Any] | None:
         with self._conn() as conn:
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-        return _public_user(row)
+        if not row:
+            return None
+        if include_secret:
+            d = dict(row)
+            d["is_active"] = bool(d.get("is_active", 1))
+            return d
+        d = _public_user(row)
+        if d is not None:
+            d["has_password"] = bool(row["password_hash"])
+        return d
 
     def get_user_by_email(self, email: str, include_secret: bool = False) -> dict[str, Any] | None:
         with self._conn() as conn:
@@ -164,11 +209,27 @@ class Database:
             return d
         return _public_user(row)
 
+    def get_user_by_identifier(self, identifier: str, include_secret: bool = False) -> dict[str, Any] | None:
+        clean = identifier.strip()
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM users WHERE LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?)",
+                (clean, clean),
+            ).fetchone()
+        if not row:
+            return None
+        if include_secret:
+            d = dict(row)
+            d["is_active"] = bool(d.get("is_active", 1))
+            return d
+        return _public_user(row)
+
     def create_user(
         self,
         email: str,
         name: str,
         password: str,
+        username: str = "",
         role: str = "user",
     ) -> dict[str, Any]:
         # Self-registration always passes role="user"
@@ -177,12 +238,22 @@ class Database:
         clean_email = email.strip().lower()
         clean_name = name.strip() or clean_email.split("@")[0]
         with self._conn() as conn:
+            if username.strip():
+                chosen_un = self._slugify_username(username)
+                exists = conn.execute(
+                    "SELECT id FROM users WHERE LOWER(username) = LOWER(?)",
+                    (chosen_un,),
+                ).fetchone()
+                if exists:
+                    raise ValueError("Username sudah dipakai.")
+            else:
+                chosen_un = self._next_unique_username(conn, self._slugify_username(clean_email.split("@")[0]))
             conn.execute(
                 """
-                INSERT INTO users (id, email, name, password_hash, google_sub, role, is_active, created_at)
-                VALUES (?, ?, ?, ?, NULL, ?, 1, ?)
+                INSERT INTO users (id, username, email, name, password_hash, google_sub, role, is_active, created_at)
+                VALUES (?, ?, ?, ?, ?, NULL, ?, 1, ?)
                 """,
-                (user_id, clean_email, clean_name, hash_password(password), role, now),
+                (user_id, chosen_un, clean_email, clean_name, hash_password(password), role, now),
             )
         return self.get_user_by_id(user_id)  # type: ignore[return-value]
 
@@ -209,12 +280,13 @@ class Database:
             # Brand new Google registration -> always role='user'
             user_id = str(uuid.uuid4())
             now = _utc_now()
+            chosen_un = self._next_unique_username(conn, self._slugify_username(clean_email.split("@")[0]))
             conn.execute(
                 """
-                INSERT INTO users (id, email, name, password_hash, google_sub, role, is_active, created_at)
-                VALUES (?, ?, ?, '', ?, 'user', 1, ?)
+                INSERT INTO users (id, username, email, name, password_hash, google_sub, role, is_active, created_at)
+                VALUES (?, ?, ?, ?, '', ?, 'user', 1, ?)
                 """,
-                (user_id, clean_email, clean_name, google_sub, now),
+                (user_id, chosen_un, clean_email, clean_name, google_sub, now),
             )
             created = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
             return _public_user(created)  # type: ignore[return-value]
@@ -223,7 +295,7 @@ class Database:
         with self._conn() as conn:
             rows = conn.execute(
                 """
-                SELECT u.id, u.email, u.name, u.google_sub, u.role, u.is_active, u.created_at,
+                SELECT u.id, u.username, u.email, u.name, u.google_sub, u.role, u.is_active, u.created_at,
                        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id) AS session_count
                 FROM users u
                 ORDER BY CASE u.role WHEN 'admin' THEN 0 ELSE 1 END, u.created_at DESC
@@ -238,23 +310,71 @@ class Database:
             result.append(item)
         return result
 
-    def update_user_admin(
+    def update_user_profile(
         self,
         user_id: str,
+        name: str | None = None,
+        username: str | None = None,
+        email: str | None = None,
         role: str | None = None,
         is_active: bool | None = None,
     ) -> dict[str, Any] | None:
         existing = self.get_user_by_id(user_id)
         if not existing:
             return None
+        new_name = name.strip() if name is not None and name.strip() else existing["name"]
+        new_username = existing["username"]
+        new_email = existing["email"]
         new_role = role if role in {"admin", "user"} else existing["role"]
         new_active = int(is_active) if is_active is not None else int(existing["is_active"])
+
         with self._conn() as conn:
+            if username is not None:
+                clean_un = username.strip().lower()
+                if len(clean_un) < 3 or len(clean_un) > 32 or not all(c.isalnum() or c in "._-" for c in clean_un):
+                    raise ValueError("Username harus 3-32 karakter (huruf, angka, titik, garis bawah, atau tanda hubung).")
+                dup_un = conn.execute(
+                    "SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND id != ?",
+                    (clean_un, user_id),
+                ).fetchone()
+                if dup_un:
+                    raise ValueError("Username sudah digunakan akun lain.")
+                new_username = clean_un
+
+            if email is not None:
+                clean_em = email.strip().lower()
+                if "@" not in clean_em or "." not in clean_em.split("@")[-1]:
+                    raise ValueError("Format email tidak valid.")
+                dup_em = conn.execute(
+                    "SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id != ?",
+                    (clean_em, user_id),
+                ).fetchone()
+                if dup_em:
+                    raise ValueError("Email sudah digunakan akun lain.")
+                new_email = clean_em
+
             conn.execute(
-                "UPDATE users SET role = ?, is_active = ? WHERE id = ?",
-                (new_role, new_active, user_id),
+                """
+                UPDATE users
+                SET name = ?, username = ?, email = ?, role = ?, is_active = ?
+                WHERE id = ?
+                """,
+                (new_name, new_username, new_email, new_role, new_active, user_id),
             )
         return self.get_user_by_id(user_id)
+
+    def update_user_password(self, user_id: str, new_password: str) -> bool:
+        with self._conn() as conn:
+            cur = conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (hash_password(new_password), user_id),
+            )
+        return cur.rowcount > 0
+
+    def delete_user(self, user_id: str) -> bool:
+        with self._conn() as conn:
+            cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        return cur.rowcount > 0
 
     # --- Settings ---
     def get_settings(self) -> dict[str, Any]:

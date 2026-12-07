@@ -10,7 +10,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/css/styles.css?v=2" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=3" />
 </head>
 <body>
   <main class="auth-screen">
@@ -41,6 +41,10 @@
           <input id="regName" type="text" class="text-input" placeholder="Nama Anda" autocomplete="name" required minlength="2" />
         </div>
         <div class="field">
+          <label for="regUsername">Username</label>
+          <input id="regUsername" type="text" class="text-input" placeholder="contoh: budi_dev" autocomplete="username" minlength="3" maxlength="32" />
+        </div>
+        <div class="field">
           <label for="regEmail">Email</label>
           <input id="regEmail" type="email" class="text-input" placeholder="nama@email.com" autocomplete="email" required />
         </div>
@@ -66,6 +70,7 @@
 
       const registerForm = document.getElementById("registerForm");
       const regName = document.getElementById("regName");
+      const regUsername = document.getElementById("regUsername");
       const regEmail = document.getElementById("regEmail");
       const regPassword = document.getElementById("regPassword");
       const registerError = document.getElementById("registerError");
@@ -105,6 +110,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               name: regName.value.trim(),
+              username: regUsername.value.trim(),
               email: regEmail.value.trim(),
               password: regPassword.value,
             }),
