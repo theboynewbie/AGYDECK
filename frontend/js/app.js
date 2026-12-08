@@ -150,8 +150,15 @@
     state.theme = theme === "light" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", state.theme);
     localStorage.setItem("agydeck_theme", state.theme);
-    el.themeIconDark.hidden = state.theme === "light";
-    el.themeIconLight.hidden = state.theme !== "light";
+    const isLight = state.theme === "light";
+    if (el.themeIconDark) {
+      el.themeIconDark.toggleAttribute("hidden", isLight);
+      el.themeIconDark.style.display = isLight ? "none" : "block";
+    }
+    if (el.themeIconLight) {
+      el.themeIconLight.toggleAttribute("hidden", !isLight);
+      el.themeIconLight.style.display = isLight ? "block" : "none";
+    }
   }
 
   function authHeaders(extra = {}) {
