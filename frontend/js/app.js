@@ -599,24 +599,12 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
         bubble.append(txt);
       }
     } else {
-      const traceDetails = document.createElement("details");
-      traceDetails.className = "msg-trace";
-      const hasTrace = Boolean((msg.thoughts && msg.thoughts.trim()) || (msg.tool_events && msg.tool_events.length));
-      traceDetails.hidden = !hasTrace;
-
-      const summary = document.createElement("summary");
-      summary.textContent = "Proses Berpikir & Aktivitas Tool";
-      const traceBody = document.createElement("div");
-      traceBody.className = "msg-trace-body";
-      traceBody.textContent = formatTrace(msg.thoughts || "", msg.tool_events || []);
-      traceDetails.append(summary, traceBody);
-
       const md = document.createElement("div");
       md.className = "msg-markdown";
       md.innerHTML = renderMarkdown(msg.content || "");
       enhanceCodeBlocks(md);
 
-      bubble.append(traceDetails, md);
+      bubble.append(md);
     }
 
     const waStamp = document.createElement("div");
@@ -1200,12 +1188,8 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
             if (lbl) lbl.textContent = payload.message;
           } else if (evName === "thought") {
             accThoughts += payload.text || "";
-            traceDetails.hidden = false;
-            traceBody.textContent = formatTrace(accThoughts, accTools);
           } else if (evName === "tool" && payload.tool) {
             accTools.push(payload.tool);
-            traceDetails.hidden = false;
-            traceBody.textContent = formatTrace(accThoughts, accTools);
           } else if (evName === "token") {
             accText += payload.text || "";
             assistantNode.dataset.rawText = accText;
@@ -1226,7 +1210,7 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
               enhanceCodeBlocks(mdTarget);
             } else {
               mdTarget.innerHTML =
-                '<p class="metric-foot">Selesai memproses. Lihat detail pada bagian Proses Berpikir &amp; Aktivitas Tool di atas.</p>';
+                '<p class="metric-foot">Selesai memproses.</p>';
             }
             const parts = [];
             if (msg.duration_seconds) parts.push(`${msg.duration_seconds}s`);
