@@ -359,7 +359,13 @@
       const avatar = document.createElement("div");
       avatar.className = "chat-avatar";
       avatar.setAttribute("aria-hidden", "true");
-      avatar.textContent = "O";
+      const avatarImg = document.createElement("img");
+      avatarImg.src = "/static/assets/osiris-logo.webp";
+      avatarImg.alt = "";
+      avatarImg.className = "chat-avatar-img";
+      avatarImg.width = 24;
+      avatarImg.height = 24;
+      avatar.append(avatarImg);
       row.append(avatar);
     }
 

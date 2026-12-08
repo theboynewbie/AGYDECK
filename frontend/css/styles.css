@@ -241,6 +241,28 @@ select:disabled {
   min-width: 0;
 }
 
+.brand-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.auth-logo-img {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  object-fit: contain;
+}
+
+.chat-avatar-img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  display: block;
+}
+
 .brand-mark {
   width: 30px;
   height: 30px;
@@ -798,14 +820,11 @@ select:disabled {
 }
 
 .chat-avatar {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
-  background: var(--text-primary);
-  color: var(--bg-canvas);
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
   display: grid;
   place-items: center;
   flex-shrink: 0;
