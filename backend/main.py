@@ -20,6 +20,7 @@ from .auth import create_session_token, decode_session_token, verify_password
 from .config import config
 from .database import db
 from .models_catalog import DEFAULT_MODEL_ID, apply_identity_guard, get_public_models, mask_output_text, normalize_model_id, resolve_engine_model
+from .web_reader import extract_urls, fetch_website_sync, format_web_context
 
 app = FastAPI(title="OSIRIS", version="1.2.0")
 
@@ -752,6 +753,28 @@ async def chat_stream(
             yield _sse("error", {"error": "Sesi ini masih memproses permintaan sebelumnya. Tunggu atau klik Stop."})
             return
 
+        final_engine_prompt = engine_prompt
+        urls = extract_urls(prompt, limit=3) if cmd_lower not in {"/usage", "/quota", "/models"} else []
+        if urls:
+            yield _sse("status", {"message": f"Membaca {len(urls)} website..."})
+            fetched_pages = []
+            for url in urls:
+                page = await asyncio.to_thread(fetch_website_sync, url, is_admin)
+                fetched_pages.append(page)
+                yield _sse(
+                    "tool",
+                    {
+                        "tool": {
+                            "name": "web_reader",
+                            "status": "DONE" if page.get("ok") else "ERROR",
+                            "detail": url,
+                        }
+                    },
+                )
+            web_ctx = format_web_context(fetched_pages)
+            if web_ctx:
+                final_engine_prompt = f"{engine_prompt}\n\n{web_ctx}"
+
         async with lock:
             if not runner.has_free_slot():
                 yield _sse("status", {"message": "Menunggu antrean proses server..."})
@@ -759,7 +782,7 @@ async def chat_stream(
                 yield _sse("status", {"message": "Memproses dengan OSIRIS..."})
                 async for ev in runner.stream_prompt(
                     session_id=session_id,
-                    prompt=engine_prompt,
+                    prompt=final_engine_prompt,
                     agy_conversation_id=session.get("agy_conversation_id"),
                     model=engine_model,
                     effort=engine_effort,
