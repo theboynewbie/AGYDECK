@@ -352,135 +352,26 @@
     }
     if (msg.status === "ERROR") item.classList.add("is-error");
 
-    const head = document.createElement("div");
-    head.className = "msg-head";
+    const row = document.createElement("div");
+    row.className = "chat-row";
 
-    const headLeft = document.createElement("div");
-    headLeft.className = "msg-head-left";
+    if (!isUser) {
+      const avatar = document.createElement("div");
+      avatar.className = "chat-avatar";
+      avatar.setAttribute("aria-hidden", "true");
+      avatar.textContent = "O";
+      row.append(avatar);
+    }
 
+    const col = document.createElement("div");
+    col.className = "chat-col";
+
+    const senderBar = document.createElement("div");
+    senderBar.className = "chat-sender";
     const roleLabel = document.createElement("span");
     roleLabel.className = "msg-role";
     roleLabel.textContent = isUser ? (state.user?.name || "Anda") : "OSIRIS";
-
-    const tag = document.createElement("span");
-    tag.className = "msg-tag";
-    tag.textContent = isUser ? "Prompt" : "Model";
-
-    headLeft.append(roleLabel, tag);
-
-    const headRight = document.createElement("div");
-    headRight.className = "msg-head-right";
-
-    const footer = document.createElement("div");
-    footer.className = "msg-footer";
-    if (isUser) {
-      const editBtn = document.createElement("button");
-      editBtn.type = "button";
-      editBtn.className = "msg-copy-btn";
-      editBtn.setAttribute("aria-label", "Edit prompt");
-      editBtn.title = "Edit & kirim ulang";
-      editBtn.innerHTML =
-        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>';
-      editBtn.addEventListener("click", () => {
-        if (state.streaming) return;
-        el.promptInput.value = msg.content || "";
-        autoResizeTextarea();
-        if (msg.attachments && msg.attachments.length) {
-          state.pendingAttachments = [...msg.attachments];
-          renderAttachmentBar();
-        }
-        el.promptInput.focus();
-        showToast("Prompt dimuat ke kotak input.");
-      });
-      headRight.append(editBtn);
-    } else {
-      const parts = [];
-      if (msg.duration_seconds) parts.push(`${msg.duration_seconds}s`);
-      if (msg.usage && msg.usage.total_tokens) parts.push(`${msg.usage.total_tokens.toLocaleString("id-ID")} tokens`);
-      if (msg.status && msg.status !== "SUCCESS") parts.push(`Status: ${msg.status}`);
-      footer.textContent = parts.join(" · ");
-    }
-
-    const copyBtn = document.createElement("button");
-    copyBtn.type = "button";
-    copyBtn.className = "msg-copy-btn";
-    copyBtn.setAttribute("aria-label", "Salin pesan");
-    copyBtn.title = "Salin pesan";
-    const copyIconSvg =
-      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
-    const checkIconSvg =
-      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-    copyBtn.innerHTML = copyIconSvg;
-    copyBtn.addEventListener("click", async () => {
-      const textToCopy = item.dataset.rawText || item.querySelector(".msg-bubble")?.innerText || "";
-      if (!textToCopy.trim()) return;
-      try {
-        await copyToClipboard(textToCopy);
-        copyBtn.classList.add("is-copied");
-        copyBtn.innerHTML = checkIconSvg;
-        showToast("Pesan disalin ke clipboard.");
-        setTimeout(() => {
-          copyBtn.classList.remove("is-copied");
-          copyBtn.innerHTML = copyIconSvg;
-        }, 1600);
-      } catch (_) {
-        showToast("Gagal menyalin pesan.");
-      }
-    });
-
-    headRight.append(footer);
-
-    if (isUser) {
-      const editBtn = document.createElement("button");
-      editBtn.type = "button";
-      editBtn.className = "msg-copy-btn";
-      editBtn.setAttribute("aria-label", "Edit prompt");
-      editBtn.title = "Edit & kirim ulang";
-      editBtn.innerHTML =
-        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>';
-      editBtn.addEventListener("click", () => {
-        if (state.streaming) return;
-        el.promptInput.value = msg.content || "";
-        autoResizeTextarea();
-        if (msg.attachments && msg.attachments.length) {
-          state.pendingAttachments = [...msg.attachments];
-          renderAttachmentBar();
-        }
-        el.promptInput.focus();
-        showToast("Prompt dimuat ke kotak input.");
-      });
-      headRight.append(editBtn);
-    } else {
-      const regenBtn = document.createElement("button");
-      regenBtn.type = "button";
-      regenBtn.className = "msg-copy-btn";
-      regenBtn.setAttribute("aria-label", "Coba jawab ulang");
-      regenBtn.title = "Regenerate (coba ulang)";
-      regenBtn.innerHTML =
-        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>';
-      regenBtn.addEventListener("click", () => {
-        if (state.streaming) return;
-        let prev = item.previousElementSibling;
-        while (prev && !prev.classList.contains("is-user")) {
-          prev = prev.previousElementSibling;
-        }
-        if (!prev) {
-          showToast("Prompt sebelumnya tidak ditemukan.");
-          return;
-        }
-        const prevPrompt = prev.dataset.rawText || "";
-        let prevAtts = [];
-        try {
-          prevAtts = JSON.parse(prev.dataset.attachments || "[]");
-        } catch (_) {}
-        if (!prevPrompt.trim() && !prevAtts.length) return;
-        sendPrompt(prevPrompt, prevAtts);
-      });
-      headRight.append(regenBtn);
-    }
-
-    headRight.append(copyBtn);
-    head.append(headLeft, headRight);
+    senderBar.append(roleLabel);
 
     const bubble = document.createElement("div");
     bubble.className = "msg-bubble";
@@ -541,7 +432,103 @@
       bubble.append(traceDetails, md);
     }
 
-    item.append(head, bubble);
+    const metaRow = document.createElement("div");
+    metaRow.className = "chat-meta-row";
+
+    const footer = document.createElement("div");
+    footer.className = "msg-footer";
+    if (!isUser) {
+      const parts = [];
+      if (msg.duration_seconds) parts.push(`${msg.duration_seconds}s`);
+      if (msg.usage && msg.usage.total_tokens) parts.push(`${msg.usage.total_tokens.toLocaleString("id-ID")} tokens`);
+      if (msg.status && msg.status !== "SUCCESS") parts.push(`Status: ${msg.status}`);
+      footer.textContent = parts.join(" · ");
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "chat-msg-actions";
+
+    if (isUser) {
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "msg-copy-btn";
+      editBtn.setAttribute("aria-label", "Edit prompt");
+      editBtn.title = "Edit & kirim ulang";
+      editBtn.innerHTML =
+        '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>';
+      editBtn.addEventListener("click", () => {
+        if (state.streaming) return;
+        el.promptInput.value = msg.content || "";
+        autoResizeTextarea();
+        if (msg.attachments && msg.attachments.length) {
+          state.pendingAttachments = [...msg.attachments];
+          renderAttachmentBar();
+        }
+        el.promptInput.focus();
+        showToast("Prompt dimuat ke kotak input.");
+      });
+      actions.append(editBtn);
+    } else {
+      const regenBtn = document.createElement("button");
+      regenBtn.type = "button";
+      regenBtn.className = "msg-copy-btn";
+      regenBtn.setAttribute("aria-label", "Coba jawab ulang");
+      regenBtn.title = "Regenerate (coba ulang)";
+      regenBtn.innerHTML =
+        '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>';
+      regenBtn.addEventListener("click", () => {
+        if (state.streaming) return;
+        let prev = item.previousElementSibling;
+        while (prev && !prev.classList.contains("is-user")) {
+          prev = prev.previousElementSibling;
+        }
+        if (!prev) {
+          showToast("Prompt sebelumnya tidak ditemukan.");
+          return;
+        }
+        const prevPrompt = prev.dataset.rawText || "";
+        let prevAtts = [];
+        try {
+          prevAtts = JSON.parse(prev.dataset.attachments || "[]");
+        } catch (_) {}
+        if (!prevPrompt.trim() && !prevAtts.length) return;
+        sendPrompt(prevPrompt, prevAtts);
+      });
+      actions.append(regenBtn);
+    }
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "msg-copy-btn";
+    copyBtn.setAttribute("aria-label", "Salin pesan");
+    copyBtn.title = "Salin pesan";
+    const copyIconSvg =
+      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
+    const checkIconSvg =
+      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+    copyBtn.innerHTML = copyIconSvg;
+    copyBtn.addEventListener("click", async () => {
+      const textToCopy = item.dataset.rawText || item.querySelector(".msg-bubble")?.innerText || "";
+      if (!textToCopy.trim()) return;
+      try {
+        await copyToClipboard(textToCopy);
+        copyBtn.classList.add("is-copied");
+        copyBtn.innerHTML = checkIconSvg;
+        showToast("Pesan disalin ke clipboard.");
+        setTimeout(() => {
+          copyBtn.classList.remove("is-copied");
+          copyBtn.innerHTML = copyIconSvg;
+        }, 1600);
+      } catch (_) {
+        showToast("Gagal menyalin pesan.");
+      }
+    });
+    actions.append(copyBtn);
+
+    metaRow.append(footer, actions);
+    col.append(senderBar, bubble, metaRow);
+    row.append(col);
+    item.append(row);
     return item;
   }
 
