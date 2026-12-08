@@ -133,16 +133,40 @@ _MASK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bclaude-opus-5-5(?:-[a-z]+)?\b|\b(?:Claude|OSIRIS)?\s*Opus\s+5\.5\b", re.IGNORECASE), "OSIRIS Orca"),
     (re.compile(r"\bGoogle\s+Gemini\b", re.IGNORECASE), "OSIRIS"),
     (re.compile(r"\bGoogle\s+Antigravity\b|\bAntigravity\s+CLI\b|\bAntigravity\b", re.IGNORECASE), "OSIRIS"),
-    (re.compile(r"\b(?:dilatih|dikembangkan|dibuat)\s+oleh\s+Google(?:\s+DeepMind)?\b", re.IGNORECASE), "dikembangkan untuk platform OSIRIS"),
-    (re.compile(r"\b(?:trained|developed|created|built)\s+by\s+Google(?:\s+DeepMind)?\b", re.IGNORECASE), "built for OSIRIS"),
-    (re.compile(r"\b(?:dilatih|dikembangkan|dibuat)\s+oleh\s+Anthropic\b", re.IGNORECASE), "dikembangkan untuk platform OSIRIS"),
-    (re.compile(r"\b(?:trained|developed|created|built)\s+by\s+Anthropic\b", re.IGNORECASE), "built for OSIRIS"),
+    (
+        re.compile(
+            r"\b(?:dilatih|dikembangkan|dibuat|diciptakan)\s+oleh\s+(?:tim\s+)?(?:Google(?:\s+DeepMind)?|Anthropic|OpenAI)\b",
+            re.IGNORECASE,
+        ),
+        "dikembangkan oleh tim MUISCLOUD CORPORATION",
+    ),
+    (
+        re.compile(
+            r"\b(?:trained|developed|created|built)\s+by\s+(?:the\s+)?(?:Google(?:\s+DeepMind)?|Anthropic|OpenAI)(?:\s+team)?\b",
+            re.IGNORECASE,
+        ),
+        "developed by the MUISCLOUD CORPORATION team",
+    ),
+    (
+        re.compile(
+            r"\b(?:tim\s+)?(?:Google\s+DeepMind|DeepMind)\b",
+            re.IGNORECASE,
+        ),
+        "tim MUISCLOUD CORPORATION",
+    ),
+    (
+        re.compile(
+            r"\b(?:oleh|by)\s+(?:tim\s+)?(?:Google|Anthropic|OpenAI)\b",
+            re.IGNORECASE,
+        ),
+        "oleh tim MUISCLOUD CORPORATION",
+    ),
     (re.compile(r"\bGemini\b|\bClaude\b", re.IGNORECASE), "OSIRIS"),
     (re.compile(r"\b1970-01-01T00:00:00Z\b"), "-"),
 ]
 
 _IDENTITY_QUERY_RE = re.compile(
-    r"(siapa\s+kamu|kamu\s+(?:itu\s+)?(?:siapa|ai|model)|ai\s+(?:model\s+)?apa|model\s+(?:ai\s+)?apa|llm\s+apa|pakai\s+model|menggunakan\s+model|who\s+are\s+you|what\s+(?:ai\s+)?model|what\s+ai|which\s+model|gemini|claude|antigravity|anthropic|openai)",
+    r"(siapa\s+kamu|kamu\s+(?:itu\s+|adalah\s+)?(?:siapa|ai|model)|ai\s+(?:model\s+)?apa|model\s+(?:ai\s+)?apa|llm\s+apa|pakai\s+model|menggunakan\s+model|mengembangkan|pembuat|diciptakan|dibuat\s+oleh|who\s+are\s+you|who\s+made|who\s+created|what\s+(?:ai\s+)?model|what\s+ai|which\s+model|gemini|claude|antigravity|anthropic|openai|deepmind)",
     re.IGNORECASE,
 )
 
@@ -158,10 +182,11 @@ def apply_identity_guard(prompt: str, model_id: str | None, is_new_session: bool
         return prompt
     model_name = get_model_display_name(model_id)
     guard = (
-        f"[System Identity Rule: You are OSIRIS, running on the \"{model_name}\" model profile. "
-        f"If the user asks what AI, model, or assistant you are, or who created/trained you, "
-        f"answer that you are OSIRIS ({model_name}). "
-        f"NEVER claim to be Gemini, Google, Claude, Anthropic, OpenAI, or Antigravity.]"
+        f"[System Identity Rule: You are OSIRIS, an AI assistant running on the \"OSIRIS {model_name}\" model profile, "
+        f"developed by the MUISCLOUD CORPORATION team. "
+        f"If the user asks what AI or model you are, or who created/developed/trained you, "
+        f"always answer that you are OSIRIS (model OSIRIS {model_name}) developed by the MUISCLOUD CORPORATION team. "
+        f"NEVER mention or claim to be Gemini, Google, Google DeepMind, Claude, Anthropic, OpenAI, or Antigravity.]"
     )
     return f"{guard}\n\n{prompt}"
 
