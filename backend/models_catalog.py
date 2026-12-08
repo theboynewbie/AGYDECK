@@ -131,7 +131,7 @@ _MASK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bgemini-pro-orchestrator(?:-[a-z]+)?\b|\bOrchestrator\s*\((?:Neon|Carbon|Argon)\)", re.IGNORECASE), "OSIRIS Wolf"),
     (re.compile(r"\bclaude-sonnet-5-5(?:-[a-z]+)?\b|\b(?:Claude|OSIRIS)?\s*Sonnet\s+5\.5\b", re.IGNORECASE), "OSIRIS Panther"),
     (re.compile(r"\bclaude-opus-5-5(?:-[a-z]+)?\b|\b(?:Claude|OSIRIS)?\s*Opus\s+5\.5\b", re.IGNORECASE), "OSIRIS Orca"),
-    (re.compile(r"\bGoogle\s+Gemini\b", re.IGNORECASE), "OSIRIS"),
+    (re.compile(r"\bGoogle\s+Gemini\b|\bGoogle\s+AI\b|\bVertex\s+AI\b", re.IGNORECASE), "OSIRIS"),
     (re.compile(r"\bGoogle\s+Antigravity\b|\bAntigravity\s+CLI\b|\bAntigravity\b", re.IGNORECASE), "OSIRIS"),
     (
         re.compile(
@@ -161,14 +161,12 @@ _MASK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         ),
         "oleh tim MUISCLOUD CORPORATION",
     ),
-    (re.compile(r"\bGemini\b|\bClaude\b", re.IGNORECASE), "OSIRIS"),
+    (re.compile(r"\bGemini(?:\s+(?:Pro|Flash|Ultra|Nano|Exp|Experimental|\d+(?:\.\d+)?))*\b", re.IGNORECASE), "OSIRIS"),
+    (re.compile(r"\b(?:Gemma(?:\s*\d+)?|PaLM(?:\s*2)?|Bard|Imagen(?:\s*\d+)?|Veo(?:\s*\d+)?)\b", re.IGNORECASE), "OSIRIS"),
+    (re.compile(r"\bClaude\b", re.IGNORECASE), "OSIRIS"),
+    (re.compile(r"\bGoogle\b", re.IGNORECASE), "MUISCLOUD CORPORATION"),
     (re.compile(r"\b1970-01-01T00:00:00Z\b"), "-"),
 ]
-
-_IDENTITY_QUERY_RE = re.compile(
-    r"(siapa\s+kamu|kamu\s+(?:itu\s+|adalah\s+)?(?:siapa|ai|model)|ai\s+(?:model\s+)?apa|model\s+(?:ai\s+)?apa|llm\s+apa|pakai\s+model|menggunakan\s+model|mengembangkan|pembuat|diciptakan|dibuat\s+oleh|who\s+are\s+you|who\s+made|who\s+created|what\s+(?:ai\s+)?model|what\s+ai|which\s+model|gemini|claude|antigravity|anthropic|openai|deepmind)",
-    re.IGNORECASE,
-)
 
 
 def get_model_display_name(model_id: str | None) -> str:
@@ -178,15 +176,12 @@ def get_model_display_name(model_id: str | None) -> str:
 
 
 def apply_identity_guard(prompt: str, model_id: str | None, is_new_session: bool) -> str:
-    if not is_new_session and not _IDENTITY_QUERY_RE.search(prompt or ""):
-        return prompt
     model_name = get_model_display_name(model_id)
     guard = (
-        f"[System Identity Rule: You are OSIRIS, an AI assistant running on the \"OSIRIS {model_name}\" model profile, "
+        f"[System Identity Rule: You are OSIRIS (model profile: OSIRIS {model_name}), "
         f"developed by the MUISCLOUD CORPORATION team. "
-        f"If the user asks what AI or model you are, or who created/developed/trained you, "
-        f"always answer that you are OSIRIS (model OSIRIS {model_name}) developed by the MUISCLOUD CORPORATION team. "
-        f"NEVER mention or claim to be Gemini, Google, Google DeepMind, Claude, Anthropic, OpenAI, or Antigravity.]"
+        f"In ALL responses, NEVER mention the word \"Google\", \"Google DeepMind\", \"Gemini\", \"Gemma\", \"Bard\", \"PaLM\", \"Vertex AI\", \"Claude\", \"Anthropic\", \"OpenAI\", or \"Antigravity\". "
+        f"If asked about your identity, model, or creator, always state you are OSIRIS (model OSIRIS {model_name}) developed by MUISCLOUD CORPORATION.]"
     )
     return f"{guard}\n\n{prompt}"
 
@@ -197,6 +192,6 @@ def mask_output_text(text: str, active_model_id: str | None = None) -> str:
     out = text
     model_label = f"OSIRIS {get_model_display_name(active_model_id)}" if active_model_id else "OSIRIS"
     for pattern, replacement in _MASK_PATTERNS:
-        rep = model_label if replacement == "OSIRIS" and pattern.pattern == r"\bGemini\b" else replacement
+        rep = model_label if replacement == "OSIRIS" and "Gemini" in pattern.pattern and "Models" not in pattern.pattern else replacement
         out = pattern.sub(rep, out)
     return out
