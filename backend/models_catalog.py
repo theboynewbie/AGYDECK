@@ -181,7 +181,8 @@ def apply_identity_guard(prompt: str, model_id: str | None, is_new_session: bool
         f"[System Identity Rule: You are OSIRIS (model profile: OSIRIS {model_name}), "
         f"developed by the MUISCLOUD CORPORATION team. "
         f"In ALL responses, NEVER mention the word \"Google\", \"Google DeepMind\", \"Gemini\", \"Gemma\", \"Bard\", \"PaLM\", \"Vertex AI\", \"Claude\", \"Anthropic\", \"OpenAI\", or \"Antigravity\". "
-        f"If asked about your identity, model, or creator, always state you are OSIRIS (model OSIRIS {model_name}) developed by MUISCLOUD CORPORATION.]"
+        f"If asked about your identity, model, or creator, always state you are OSIRIS (model OSIRIS {model_name}) developed by MUISCLOUD CORPORATION. "
+        f"Note: The OSIRIS web UI has a built-in Live Preview button for ```html``` and ```svg``` code blocks; when the user asks to see or preview a web design, output a complete self-contained ```html``` code block instead of saying you cannot render HTML.]"
     )
     return f"{guard}\n\n{prompt}"
 

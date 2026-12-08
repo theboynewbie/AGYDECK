@@ -133,6 +133,11 @@
     renameInput: document.getElementById("renameInput"),
     cancelRenameBtn: document.getElementById("cancelRenameBtn"),
 
+    previewModal: document.getElementById("previewModal"),
+    previewIframe: document.getElementById("previewIframe"),
+    closePreviewBtn: document.getElementById("closePreviewBtn"),
+    previewNewTabBtn: document.getElementById("previewNewTabBtn"),
+
     toast: document.getElementById("toast"),
   };
 
@@ -286,17 +291,71 @@
     return clean;
   }
 
+  let currentPreviewHtml = "";
+
+  function openPreview(htmlDoc) {
+    currentPreviewHtml = htmlDoc;
+    el.previewIframe.style.width = "100%";
+    document.querySelectorAll(".preview-vp-btn").forEach((b) => {
+      b.classList.toggle("is-active", b.dataset.vp === "100%");
+    });
+    el.previewIframe.srcdoc = htmlDoc;
+    el.previewModal.hidden = false;
+  }
+
+  function buildPreviewDocument(rawCode, lang, container) {
+    if (lang === "svg" || (rawCode.trim().startsWith("<svg") && !rawCode.includes("<html"))) {
+      return `<!DOCTYPE html><html><body style="margin:0;display:grid;place-items:center;min-height:100vh;background:#f8fafc;">${rawCode}</body></html>`;
+    }
+    const lower = rawCode.toLowerCase();
+    if (lower.includes("<html") || lower.includes("<!doctype")) {
+      return rawCode;
+    }
+    // Combine sibling CSS/JS code blocks from the same message if present
+    let extraCss = "";
+    let extraJs = "";
+    if (container) {
+      container.querySelectorAll("pre code").forEach((sibling) => {
+        const cls = sibling.className || "";
+        if (cls.includes("language-css")) extraCss += "\n" + sibling.textContent;
+        if (cls.includes("language-js") || cls.includes("language-javascript")) extraJs += "\n" + sibling.textContent;
+      });
+    }
+    return `<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<style>body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:16px;}${extraCss}</style>
+</head>
+<body>
+${rawCode}
+${extraJs ? `<script>${extraJs}<\/script>` : ""}
+</body>
+</html>`;
+  }
+
   function enhanceCodeBlocks(container) {
     container.querySelectorAll("pre").forEach((pre) => {
       if (pre.parentElement && pre.parentElement.classList.contains("code-block-wrap")) return;
       const code = pre.querySelector("code");
       const langMatch = code ? (code.className || "").match(/language-([\w-]+)/) : null;
-      const lang = langMatch ? langMatch[1] : "text";
+      const lang = (langMatch ? langMatch[1] : "text").toLowerCase();
       if (code && typeof window.hljs !== "undefined") {
         try {
           window.hljs.highlightElement(code);
         } catch (_) {}
       }
+
+      const rawText = code ? code.textContent : pre.textContent;
+      const trimmed = (rawText || "").trim().toLowerCase();
+      const canPreview =
+        lang === "html" ||
+        lang === "htm" ||
+        lang === "svg" ||
+        trimmed.startsWith("<!doctype html") ||
+        trimmed.startsWith("<html") ||
+        trimmed.startsWith("<svg");
 
       const wrap = document.createElement("div");
       wrap.className = "code-block-wrap";
@@ -305,13 +364,28 @@
       head.className = "code-block-head";
       const label = document.createElement("span");
       label.textContent = lang;
+
+      const btnGroup = document.createElement("div");
+      btnGroup.className = "code-block-actions";
+
+      if (canPreview) {
+        const previewBtn = document.createElement("button");
+        previewBtn.type = "button";
+        previewBtn.className = "copy-code-btn preview-code-btn";
+        previewBtn.textContent = "Preview";
+        previewBtn.addEventListener("click", () => {
+          openPreview(buildPreviewDocument(rawText, lang, container));
+        });
+        btnGroup.append(previewBtn);
+      }
+
       const copyBtn = document.createElement("button");
       copyBtn.type = "button";
       copyBtn.className = "copy-code-btn";
       copyBtn.textContent = "Salin";
       copyBtn.addEventListener("click", async () => {
         try {
-          await navigator.clipboard.writeText(code ? code.textContent : pre.textContent);
+          await copyToClipboard(rawText);
           copyBtn.textContent = "Tersalin";
           setTimeout(() => {
             copyBtn.textContent = "Salin";
@@ -321,7 +395,8 @@
         }
       });
 
-      head.append(label, copyBtn);
+      btnGroup.append(copyBtn);
+      head.append(label, btnGroup);
       pre.parentNode.insertBefore(wrap, pre);
       wrap.append(head, pre);
     });
@@ -1801,6 +1876,31 @@
     }
   });
 
+  if (el.closePreviewBtn) {
+    el.closePreviewBtn.addEventListener("click", () => {
+      el.previewModal.hidden = true;
+      el.previewIframe.srcdoc = "";
+    });
+  }
+
+  document.querySelectorAll(".preview-vp-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".preview-vp-btn").forEach((b) => b.classList.remove("is-active"));
+      btn.classList.add("is-active");
+      el.previewIframe.style.width = btn.dataset.vp || "100%";
+    });
+  });
+
+  if (el.previewNewTabBtn) {
+    el.previewNewTabBtn.addEventListener("click", () => {
+      if (!currentPreviewHtml) return;
+      const blob = new Blob([currentPreviewHtml], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener");
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    });
+  }
+
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
@@ -1810,6 +1910,10 @@
       el.renameModal.hidden = true;
       el.editUserModal.hidden = true;
       el.resetPwdModal.hidden = true;
+      if (el.previewModal && !el.previewModal.hidden) {
+        el.previewModal.hidden = true;
+        el.previewIframe.srcdoc = "";
+      }
       closeMobileDrawer();
     }
   });
