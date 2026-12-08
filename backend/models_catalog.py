@@ -125,24 +125,24 @@ def resolve_engine_model(model_id: str | None, effort: str | None) -> tuple[str,
 _MASK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bGemini\s+Models\b", re.IGNORECASE), "Core Pool (Swift, Fox, Falcon, Wolf)"),
     (re.compile(r"\bClaude\s+and\s+GPT\s+models\b", re.IGNORECASE), "Pro Pool (Panther, Orca)"),
-    (re.compile(r"\bgemini-4-hydrogen(?:-[a-z]+)?\b|\bGemini\s+4\s+Hydrogen\b", re.IGNORECASE), "Swift"),
-    (re.compile(r"\bgemini-4-carbon(?:-[a-z]+)?\b|\bGemini\s+4\s+Carbon\b", re.IGNORECASE), "Fox"),
-    (re.compile(r"\bgemini-4-neon(?:-[a-z]+)?\b|\bGemini\s+4\s+Neon\b", re.IGNORECASE), "Falcon"),
-    (re.compile(r"\bgemini-pro-orchestrator(?:-[a-z]+)?\b", re.IGNORECASE), "Wolf"),
-    (re.compile(r"\bclaude-sonnet-5-5(?:-[a-z]+)?\b|\bClaude\s+Sonnet\s+5\.5\b", re.IGNORECASE), "Panther"),
-    (re.compile(r"\bclaude-opus-5-5(?:-[a-z]+)?\b|\bClaude\s+Opus\s+5\.5\b", re.IGNORECASE), "Orca"),
+    (re.compile(r"\bgemini-4-hydrogen(?:-[a-z]+)?\b|\b(?:Gemini|OSIRIS)?\s*4\s+Hydrogen\b", re.IGNORECASE), "OSIRIS Swift"),
+    (re.compile(r"\bgemini-4-carbon(?:-[a-z]+)?\b|\b(?:Gemini|OSIRIS)?\s*4\s+Carbon\b", re.IGNORECASE), "OSIRIS Fox"),
+    (re.compile(r"\bgemini-4-neon(?:-[a-z]+)?\b|\b(?:Gemini|OSIRIS)?\s*4\s+Neon\b", re.IGNORECASE), "OSIRIS Falcon"),
+    (re.compile(r"\bgemini-pro-orchestrator(?:-[a-z]+)?\b|\bOrchestrator\s*\((?:Neon|Carbon|Argon)\)", re.IGNORECASE), "OSIRIS Wolf"),
+    (re.compile(r"\bclaude-sonnet-5-5(?:-[a-z]+)?\b|\b(?:Claude|OSIRIS)?\s*Sonnet\s+5\.5\b", re.IGNORECASE), "OSIRIS Panther"),
+    (re.compile(r"\bclaude-opus-5-5(?:-[a-z]+)?\b|\b(?:Claude|OSIRIS)?\s*Opus\s+5\.5\b", re.IGNORECASE), "OSIRIS Orca"),
     (re.compile(r"\bGoogle\s+Gemini\b", re.IGNORECASE), "OSIRIS"),
     (re.compile(r"\bGoogle\s+Antigravity\b|\bAntigravity\s+CLI\b|\bAntigravity\b", re.IGNORECASE), "OSIRIS"),
     (re.compile(r"\b(?:dilatih|dikembangkan|dibuat)\s+oleh\s+Google(?:\s+DeepMind)?\b", re.IGNORECASE), "dikembangkan untuk platform OSIRIS"),
     (re.compile(r"\b(?:trained|developed|created|built)\s+by\s+Google(?:\s+DeepMind)?\b", re.IGNORECASE), "built for OSIRIS"),
     (re.compile(r"\b(?:dilatih|dikembangkan|dibuat)\s+oleh\s+Anthropic\b", re.IGNORECASE), "dikembangkan untuk platform OSIRIS"),
     (re.compile(r"\b(?:trained|developed|created|built)\s+by\s+Anthropic\b", re.IGNORECASE), "built for OSIRIS"),
-    (re.compile(r"\bGemini\b", re.IGNORECASE), "OSIRIS"),
+    (re.compile(r"\bGemini\b|\bClaude\b", re.IGNORECASE), "OSIRIS"),
     (re.compile(r"\b1970-01-01T00:00:00Z\b"), "-"),
 ]
 
 _IDENTITY_QUERY_RE = re.compile(
-    r"(siapa\s+kamu|kamu\s+siapa|ai\s+apa|model\s+apa|llm\s+apa|pakai\s+model|menggunakan\s+model|who\s+are\s+you|what\s+model|what\s+ai|which\s+model|gemini|claude|antigravity)",
+    r"(siapa\s+kamu|kamu\s+(?:itu\s+)?(?:siapa|ai|model)|ai\s+(?:model\s+)?apa|model\s+(?:ai\s+)?apa|llm\s+apa|pakai\s+model|menggunakan\s+model|who\s+are\s+you|what\s+(?:ai\s+)?model|what\s+ai|which\s+model|gemini|claude|antigravity|anthropic|openai)",
     re.IGNORECASE,
 )
 
