@@ -19,7 +19,7 @@ from .agy_runner import runner
 from .auth import create_session_token, decode_session_token, verify_password
 from .config import config
 from .database import db
-from .models_catalog import DEFAULT_MODEL_ID, get_public_models, normalize_model_id, resolve_engine_model
+from .models_catalog import DEFAULT_MODEL_ID, apply_identity_guard, get_public_models, mask_output_text, normalize_model_id, resolve_engine_model
 
 app = FastAPI(title="OSIRIS", version="1.2.0")
 
@@ -664,7 +664,7 @@ async def chat_stream(
         attachments=public_attachments,
     )
 
-    # Build final engine prompt with attached file paths in workspace
+    # Build final engine prompt with attached file paths in workspace + OSIRIS identity guard
     engine_prompt = prompt
     if valid_attachments:
         att_lines = [
@@ -674,6 +674,12 @@ async def chat_stream(
             att_lines.append(f"- {a['_abs_path']} (nama: {a['name']}, ukuran: {a['size_label']}, tipe: {a['content_type']})")
         att_block = "\n".join(att_lines)
         engine_prompt = f"{att_block}\n\n{prompt}" if prompt else f"{att_block}\n\nTolong analisis file/gambar terlampir."
+
+    engine_prompt = apply_identity_guard(
+        engine_prompt,
+        model_id=model_alias,
+        is_new_session=not bool(session.get("agy_conversation_id")),
+    )
 
     cmd_lower = prompt.lower().strip()
 
@@ -791,8 +797,8 @@ async def chat_stream(
                         assistant_msg = db.add_message(
                             session_id=session_id,
                             role="assistant",
-                            content=ev.get("content") or "",
-                            thoughts=ev.get("thoughts") or "",
+                            content=mask_output_text(ev.get("content") or "", active_model_id=model_alias),
+                            thoughts=mask_output_text(ev.get("thoughts") or "", active_model_id=model_alias),
                             tool_events=ev.get("tool_events") or [],
                             usage=ev.get("usage") or {},
                             duration_seconds=float(ev.get("duration_seconds") or 0.0),

@@ -131,14 +131,47 @@ _MASK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bgemini-pro-orchestrator(?:-[a-z]+)?\b", re.IGNORECASE), "Wolf"),
     (re.compile(r"\bclaude-sonnet-5-5(?:-[a-z]+)?\b|\bClaude\s+Sonnet\s+5\.5\b", re.IGNORECASE), "Panther"),
     (re.compile(r"\bclaude-opus-5-5(?:-[a-z]+)?\b|\bClaude\s+Opus\s+5\.5\b", re.IGNORECASE), "Orca"),
+    (re.compile(r"\bGoogle\s+Gemini\b", re.IGNORECASE), "OSIRIS"),
+    (re.compile(r"\bGoogle\s+Antigravity\b|\bAntigravity\s+CLI\b|\bAntigravity\b", re.IGNORECASE), "OSIRIS"),
+    (re.compile(r"\b(?:dilatih|dikembangkan|dibuat)\s+oleh\s+Google(?:\s+DeepMind)?\b", re.IGNORECASE), "dikembangkan untuk platform OSIRIS"),
+    (re.compile(r"\b(?:trained|developed|created|built)\s+by\s+Google(?:\s+DeepMind)?\b", re.IGNORECASE), "built for OSIRIS"),
+    (re.compile(r"\b(?:dilatih|dikembangkan|dibuat)\s+oleh\s+Anthropic\b", re.IGNORECASE), "dikembangkan untuk platform OSIRIS"),
+    (re.compile(r"\b(?:trained|developed|created|built)\s+by\s+Anthropic\b", re.IGNORECASE), "built for OSIRIS"),
+    (re.compile(r"\bGemini\b", re.IGNORECASE), "OSIRIS"),
     (re.compile(r"\b1970-01-01T00:00:00Z\b"), "-"),
 ]
 
+_IDENTITY_QUERY_RE = re.compile(
+    r"(siapa\s+kamu|kamu\s+siapa|ai\s+apa|model\s+apa|llm\s+apa|pakai\s+model|menggunakan\s+model|who\s+are\s+you|what\s+model|what\s+ai|which\s+model|gemini|claude|antigravity)",
+    re.IGNORECASE,
+)
 
-def mask_output_text(text: str) -> str:
+
+def get_model_display_name(model_id: str | None) -> str:
+    alias = normalize_model_id(model_id) or DEFAULT_MODEL_ID
+    entry = _BY_ID.get(alias)
+    return entry["name"] if entry else "OSIRIS"
+
+
+def apply_identity_guard(prompt: str, model_id: str | None, is_new_session: bool) -> str:
+    if not is_new_session and not _IDENTITY_QUERY_RE.search(prompt or ""):
+        return prompt
+    model_name = get_model_display_name(model_id)
+    guard = (
+        f"[System Identity Rule: You are OSIRIS, running on the \"{model_name}\" model profile. "
+        f"If the user asks what AI, model, or assistant you are, or who created/trained you, "
+        f"answer that you are OSIRIS ({model_name}). "
+        f"NEVER claim to be Gemini, Google, Claude, Anthropic, OpenAI, or Antigravity.]"
+    )
+    return f"{guard}\n\n{prompt}"
+
+
+def mask_output_text(text: str, active_model_id: str | None = None) -> str:
     if not text:
         return text
     out = text
+    model_label = f"OSIRIS {get_model_display_name(active_model_id)}" if active_model_id else "OSIRIS"
     for pattern, replacement in _MASK_PATTERNS:
-        out = pattern.sub(replacement, out)
+        rep = model_label if replacement == "OSIRIS" and pattern.pattern == r"\bGemini\b" else replacement
+        out = pattern.sub(rep, out)
     return out
