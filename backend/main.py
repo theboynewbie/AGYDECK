@@ -36,7 +36,7 @@ async def _warmup_quota_cache() -> None:
     asyncio.create_task(_bg())
 
 # In-memory short-lived OAuth state store (state -> expiry_timestamp)
-_OAUTH_STATES: dict[str, float] = {}
+_OAUTH_STATES: dict[str, dict[str, Any]] = {}
 
 # In-memory sliding-window rate limiter for auth endpoints (key -> [timestamps])
 _AUTH_RATE_BUCKETS: dict[str, list[float]] = {}
@@ -281,8 +281,16 @@ async def change_own_password(
     return {"ok": True, "message": "Kata sandi berhasil diperbarui."}
 
 
+def _build_google_redirect_uri(request: Request) -> str:
+    fwd_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    if fwd_host:
+        proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+        return f"{proto}://{fwd_host}/api/auth/google/callback"
+    return f"{config.public_url}/api/auth/google/callback"
+
+
 @app.get("/api/auth/google/login")
-async def google_login() -> RedirectResponse:
+async def google_login(request: Request) -> RedirectResponse:
     if not (config.google_client_id and config.google_client_secret):
         raise HTTPException(
             status_code=503,
@@ -290,12 +298,12 @@ async def google_login() -> RedirectResponse:
         )
     # Purge expired states
     now = time.time()
-    for k in [s for s, exp in _OAUTH_STATES.items() if exp < now]:
+    for k in [s for s, item in _OAUTH_STATES.items() if float(item.get("exp", 0)) < now]:
         _OAUTH_STATES.pop(k, None)
 
     state = secrets.token_urlsafe(24)
-    _OAUTH_STATES[state] = now + 600
-    redirect_uri = f"{config.public_url}/api/auth/google/callback"
+    redirect_uri = _build_google_redirect_uri(request)
+    _OAUTH_STATES[state] = {"exp": now + 600, "redirect_uri": redirect_uri}
     params = urllib.parse.urlencode(
         {
             "client_id": config.google_client_id,
@@ -310,14 +318,14 @@ async def google_login() -> RedirectResponse:
 
 
 @app.get("/api/auth/google/callback")
-async def google_callback(code: str = "", state: str = "", error: str = "") -> RedirectResponse:
+async def google_callback(request: Request, code: str = "", state: str = "", error: str = "") -> RedirectResponse:
     if error or not code:
         return RedirectResponse(url="/login#auth_error=Login+Google+dibatalkan")
-    exp = _OAUTH_STATES.pop(state, None)
-    if not exp or exp < time.time():
+    state_entry = _OAUTH_STATES.pop(state, None)
+    if not state_entry or float(state_entry.get("exp", 0)) < time.time():
         return RedirectResponse(url="/login#auth_error=Sesi+OAuth+kedaluwarsa")
 
-    redirect_uri = f"{config.public_url}/api/auth/google/callback"
+    redirect_uri = str(state_entry.get("redirect_uri") or _build_google_redirect_uri(request))
     try:
         token_data = urllib.parse.urlencode(
             {
