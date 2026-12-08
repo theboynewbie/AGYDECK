@@ -293,8 +293,14 @@
 
   let currentPreviewHtml = "";
 
-  function openPreview(htmlDoc) {
+  function openPreview(htmlDoc, langLabel = "") {
     currentPreviewHtml = htmlDoc;
+    const titleEl = document.getElementById("previewTitle");
+    if (titleEl) {
+      titleEl.textContent = langLabel && !["html", "htm"].includes(langLabel)
+        ? `Live Preview · ${langLabel.toUpperCase()}`
+        : "Live Preview";
+    }
     el.previewIframe.style.width = "100%";
     document.querySelectorAll(".preview-vp-btn").forEach((b) => {
       b.classList.toggle("is-active", b.dataset.vp === "100%");
@@ -303,22 +309,129 @@
     el.previewModal.hidden = false;
   }
 
+  function hasHtmlMarkup(code) {
+    return /<(?:!doctype\s+html|html|head|body|div|section|header|main|footer|nav|form|table|ul|ol|h[1-3]|p|button|input|template|svg)\b/i.test(code || "");
+  }
+
+  function isPreviewableCode(rawCode, lang) {
+    const trimmed = (rawCode || "").trim().toLowerCase();
+    if (
+      lang === "html" ||
+      lang === "htm" ||
+      lang === "svg" ||
+      trimmed.startsWith("<!doctype html") ||
+      trimmed.startsWith("<html") ||
+      trimmed.startsWith("<svg")
+    ) {
+      return true;
+    }
+    const templateLangs = new Set([
+      "php", "blade", "phtml", "svelte", "vue", "ejs", "hbs", "handlebars",
+      "jinja", "jinja2", "django", "twig", "erb", "astro", "jsx", "tsx", "xml",
+    ]);
+    if (templateLangs.has(lang)) {
+      return hasHtmlMarkup(rawCode);
+    }
+    const appLangs = new Set([
+      "python", "py", "go", "golang", "rust", "rs", "js", "javascript", "ts", "typescript",
+    ]);
+    if (appLangs.has(lang)) {
+      const tagMatches = (rawCode || "").match(/<(?:!doctype\s+html|html|body|div|section|header|main|footer|nav|form|table|h[1-3])\b/gi);
+      return Boolean(tagMatches && tagMatches.length >= 2);
+    }
+    return false;
+  }
+
+  function normalizeFrameworkPreview(rawCode, lang) {
+    let code = rawCode || "";
+    let extractedCss = "";
+
+    // Extract full HTML document if embedded inside Python/Go/Rust/Node string literals
+    if (["python", "py", "go", "golang", "rust", "rs", "js", "javascript", "ts", "typescript"].includes(lang)) {
+      const docMatch = code.match(/(<!doctype\s+html[\s\S]*?<\/html>|<html[\s\S]*?<\/html>)/i);
+      if (docMatch) {
+        return { html: docMatch[1], css: "" };
+      }
+      const fragMatch = code.match(/(<(?:section|main|div|header|form|table|body)[\s\S]*<\/(?:section|main|div|header|form|table|body)>)/i);
+      if (fragMatch) {
+        code = fragMatch[1];
+      }
+    }
+
+    // Svelte / Vue: pull <style> blocks and strip <script> blocks
+    if (lang === "svelte" || lang === "vue" || lang === "astro") {
+      code = code.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (_, cssBody) => {
+        extractedCss += "\n" + cssBody;
+        return "";
+      });
+      code = code.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+      code = code.replace(/^---[\s\S]*?---\s*/m, "");
+      const tplMatch = code.match(/<template\b[^>]*>([\s\S]*?)<\/template>/i);
+      if (tplMatch) code = tplMatch[1];
+      code = code
+        .replace(/\{[#:/@][^}]*\}/g, "")
+        .replace(/\s(?:on:[a-z]+|bind:[a-z]+|@[a-z.-]+|v-[a-z-]+)=\{[^}]*\}/gi, "")
+        .replace(/\s(?:@[a-z.-]+|v-[a-z-]+)="[^"]*"/gi, "")
+        .replace(/\{\{\s*([^}]{1,40})\s*\}\}/g, (_, expr) => expr.trim())
+        .replace(/\{([a-zA-Z0-9_$.]{1,32})\}/g, (_, expr) => expr.trim());
+    }
+
+    // PHP / Laravel Blade
+    if (lang === "php" || lang === "blade" || lang === "phtml") {
+      code = code
+        .replace(/<\?=\s*([^?]+?)\s*\?>/g, (_, expr) => `[${expr.trim().slice(0, 24)}]`)
+        .replace(/<\?(?:php)?[\s\S]*?\?>/gi, "")
+        .replace(/\{\{--\s*[\s\S]*?\s*--\}\}/g, "")
+        .replace(/\{!!\s*([^}]+?)\s*!!\}/g, (_, expr) => `[${expr.trim().slice(0, 24)}]`)
+        .replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, expr) => `[${expr.trim().slice(0, 24)}]`)
+        .replace(/^\s*@(?:extends|section|endsection|yield|include|csrf|method|if|elseif|else|endif|foreach|endforeach|forelse|empty|endforelse|auth|endauth|guest|endguest|push|endpush|stack|props|vite)\b[^\n]*/gim, "");
+    }
+
+    // Jinja2 / Django / Twig / EJS / Handlebars / ERB
+    if (["jinja", "jinja2", "django", "twig", "ejs", "hbs", "handlebars", "erb"].includes(lang)) {
+      code = code
+        .replace(/\{#[\s\S]*?#\}/g, "")
+        .replace(/\{%[\s\S]*?%\}/g, "")
+        .replace(/<%[=-]?\s*([\s\S]*?)\s*%>/g, (_, expr) => (expr.length <= 30 ? `[${expr.trim()}]` : ""))
+        .replace(/\{\{[#/!>][\s\S]*?\}\}/g, "")
+        .replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, expr) => `[${expr.trim().slice(0, 24)}]`);
+    }
+
+    // JSX / TSX
+    if (lang === "jsx" || lang === "tsx") {
+      const retMatch = code.match(/return\s*\(\s*([\s\S]*?)\s*\)\s*;?/);
+      if (retMatch) code = retMatch[1];
+      code = code
+        .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+        .replace(/\bclassName=/g, "class=")
+        .replace(/\bhtmlFor=/g, "for=")
+        .replace(/<>|<\/>/g, "")
+        .replace(/\{([a-zA-Z0-9_$.]{1,32})\}/g, (_, expr) => expr.trim());
+    }
+
+    return { html: code.trim(), css: extractedCss };
+  }
+
   function buildPreviewDocument(rawCode, lang, container) {
     if (lang === "svg" || (rawCode.trim().startsWith("<svg") && !rawCode.includes("<html"))) {
       return `<!DOCTYPE html><html><body style="margin:0;display:grid;place-items:center;min-height:100vh;background:#f8fafc;">${rawCode}</body></html>`;
     }
-    const lower = rawCode.toLowerCase();
+    const normalized = normalizeFrameworkPreview(rawCode, lang);
+    const bodyHtml = normalized.html;
+    const lower = bodyHtml.toLowerCase();
     if (lower.includes("<html") || lower.includes("<!doctype")) {
-      return rawCode;
+      return bodyHtml;
     }
     // Combine sibling CSS/JS code blocks from the same message if present
-    let extraCss = "";
+    let extraCss = normalized.css || "";
     let extraJs = "";
     if (container) {
       container.querySelectorAll("pre code").forEach((sibling) => {
         const cls = sibling.className || "";
         if (cls.includes("language-css")) extraCss += "\n" + sibling.textContent;
-        if (cls.includes("language-js") || cls.includes("language-javascript")) extraJs += "\n" + sibling.textContent;
+        if (lang === "html" || lang === "htm") {
+          if (cls.includes("language-js") || cls.includes("language-javascript")) extraJs += "\n" + sibling.textContent;
+        }
       });
     }
     return `<!DOCTYPE html>
@@ -329,7 +442,7 @@
 <style>body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:16px;}${extraCss}</style>
 </head>
 <body>
-${rawCode}
+${bodyHtml}
 ${extraJs ? `<script>${extraJs}<\/script>` : ""}
 </body>
 </html>`;
@@ -348,14 +461,7 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
       }
 
       const rawText = code ? code.textContent : pre.textContent;
-      const trimmed = (rawText || "").trim().toLowerCase();
-      const canPreview =
-        lang === "html" ||
-        lang === "htm" ||
-        lang === "svg" ||
-        trimmed.startsWith("<!doctype html") ||
-        trimmed.startsWith("<html") ||
-        trimmed.startsWith("<svg");
+      const canPreview = isPreviewableCode(rawText, lang);
 
       const wrap = document.createElement("div");
       wrap.className = "code-block-wrap";
@@ -374,7 +480,7 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
         previewBtn.className = "copy-code-btn preview-code-btn";
         previewBtn.textContent = "Preview";
         previewBtn.addEventListener("click", () => {
-          openPreview(buildPreviewDocument(rawText, lang, container));
+          openPreview(buildPreviewDocument(rawText, lang, container), lang);
         });
         btnGroup.append(previewBtn);
       }
