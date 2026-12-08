@@ -557,7 +557,7 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
     senderBar.className = "chat-sender";
     const roleLabel = document.createElement("span");
     roleLabel.className = "msg-role";
-    roleLabel.textContent = isUser ? (state.user?.name || "Anda") : "OSIRIS";
+    roleLabel.textContent = isUser ? "Saya" : "OSIRIS";
     senderBar.append(roleLabel);
 
     const bubble = document.createElement("div");
@@ -618,6 +618,32 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
 
       bubble.append(traceDetails, md);
     }
+
+    const waStamp = document.createElement("div");
+    waStamp.className = "wa-stamp";
+    const timeText = (() => {
+      try {
+        const d = msg.created_at ? new Date(msg.created_at) : new Date();
+        if (Number.isNaN(d.getTime())) return "";
+        return d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+      } catch (_) {
+        return "";
+      }
+    })();
+    if (timeText) {
+      const tSpan = document.createElement("span");
+      tSpan.textContent = timeText;
+      waStamp.append(tSpan);
+    }
+    if (isUser) {
+      const tick = document.createElement("span");
+      tick.className = "wa-check";
+      tick.setAttribute("aria-hidden", "true");
+      tick.innerHTML =
+        '<svg width="16" height="11" viewBox="0 0 16 11" fill="none"><path d="M11.07 1.35L4.88 8.32L2.12 5.45" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.65 1.35L8.46 8.32L7.12 6.92" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      waStamp.append(tick);
+    }
+    bubble.append(waStamp);
 
     const metaRow = document.createElement("div");
     metaRow.className = "chat-meta-row";
