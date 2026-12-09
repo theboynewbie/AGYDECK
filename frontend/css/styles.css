@@ -1892,6 +1892,25 @@ select:disabled {
   letter-spacing: -0.02em;
 }
 
+.auth-header h1.auth-hero-title {
+  margin: 4px 0 0;
+  font-family: "Newsreader", Georgia, "Times New Roman", serif;
+  font-size: clamp(32px, 5vw, 44px);
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+}
+
+.auth-hero-sub {
+  margin: 0;
+  font-family: "Newsreader", Georgia, "Times New Roman", serif;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
 .auth-card {
   width: 100%;
   max-width: 360px;
