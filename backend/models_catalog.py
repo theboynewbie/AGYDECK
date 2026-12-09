@@ -132,7 +132,7 @@ _MASK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bclaude-sonnet-5-5(?:-[a-z]+)?\b|\b(?:Claude|OSIRIS)?\s*Sonnet\s+5\.5\b", re.IGNORECASE), "OSIRIS Panther"),
     (re.compile(r"\bclaude-opus-5-5(?:-[a-z]+)?\b|\b(?:Claude|OSIRIS)?\s*Opus\s+5\.5\b", re.IGNORECASE), "OSIRIS Orca"),
     (re.compile(r"\bGoogle\s+Gemini\b|\bGoogle\s+AI\b|\bVertex\s+AI\b", re.IGNORECASE), "OSIRIS"),
-    (re.compile(r"\bGoogle\s+Antigravity\b|\bAntigravity\s+CLI\b|\bAntigravity\b", re.IGNORECASE), "OSIRIS"),
+    (re.compile(r"\bGoogle\s+Antigravity\b|\bAntigravity\s+CLI\b|\bAntigravity(?:-[\w.]+)*\b|\bAgyDeck\b", re.IGNORECASE), "OSIRIS"),
     (
         re.compile(
             r"\b(?:dilatih|dikembangkan|dibuat|diciptakan)\s+oleh\s+(?:tim\s+)?(?:Google(?:\s+DeepMind)?|Anthropic|OpenAI)\b",
@@ -161,10 +161,11 @@ _MASK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         ),
         "oleh tim MUISCLOUD CORPORATION",
     ),
+    (re.compile(r"\bgemini(?:-[\w.]+)+\b", re.IGNORECASE), "OSIRIS"),
     (re.compile(r"\bGemini(?:\s+(?:Pro|Flash|Ultra|Nano|Exp|Experimental|\d+(?:\.\d+)?))*\b", re.IGNORECASE), "OSIRIS"),
     (re.compile(r"\b(?:Gemma(?:\s*\d+)?|PaLM(?:\s*2)?|Bard|Imagen(?:\s*\d+)?|Veo(?:\s*\d+)?)\b", re.IGNORECASE), "OSIRIS"),
-    (re.compile(r"\bClaude\b", re.IGNORECASE), "OSIRIS"),
-    (re.compile(r"\bGoogle\b", re.IGNORECASE), "MUISCLOUD CORPORATION"),
+    (re.compile(r"\bClaude(?:-[\w.]+)*\b", re.IGNORECASE), "OSIRIS"),
+    (re.compile(r"\b(?:Google|Anthropic|OpenAI)\b", re.IGNORECASE), "MUISCLOUD CORPORATION"),
     (re.compile(r"\b1970-01-01T00:00:00Z\b"), "-"),
 ]
 
