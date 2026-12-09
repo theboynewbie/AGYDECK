@@ -12,7 +12,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/css/styles.css?v=35" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=36" />
 </head>
 <body>
   <main class="auth-screen">
@@ -41,7 +41,21 @@
         </div>
         <div class="field">
           <label for="regPassword">Kata Sandi</label>
-          <input id="regPassword" type="password" class="text-input" placeholder="Minimal 6 karakter" autocomplete="new-password" required minlength="6" />
+          <div class="password-field">
+            <input id="regPassword" type="password" class="text-input password-input" placeholder="Minimal 6 karakter" autocomplete="new-password" required minlength="6" />
+            <button id="toggleRegPassword" type="button" class="password-toggle-btn" aria-label="Tampilkan kata sandi" aria-pressed="false" title="Tampilkan / sembunyikan kata sandi">
+              <svg class="icon-eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+              <svg class="icon-eye-closed" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
+                <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
+                <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
+                <line x1="2" y1="2" x2="22" y2="22"/>
+              </svg>
+            </button>
+          </div>
         </div>
         <p class="auth-note">Akun baru otomatis terdaftar sebagai <strong>User</strong> dengan akses ke AI Chat.</p>
         <div id="registerError" class="error-text" hidden></div>
@@ -78,8 +92,19 @@
       const regPassword = document.getElementById("regPassword");
       const registerError = document.getElementById("registerError");
       const registerSubmitBtn = document.getElementById("registerSubmitBtn");
+      const toggleRegPassword = document.getElementById("toggleRegPassword");
       const googleAuthBtn = document.getElementById("googleAuthBtn");
       let googleEnabled = false;
+
+      if (toggleRegPassword && regPassword) {
+        toggleRegPassword.addEventListener("click", () => {
+          const showing = regPassword.type === "text";
+          regPassword.type = showing ? "password" : "text";
+          toggleRegPassword.classList.toggle("is-visible", !showing);
+          toggleRegPassword.setAttribute("aria-pressed", String(!showing));
+          toggleRegPassword.setAttribute("aria-label", showing ? "Tampilkan kata sandi" : "Sembunyikan kata sandi");
+        });
+      }
 
       if (localStorage.getItem("agydeck_auth_token")) {
         fetch("/api/auth/me", {

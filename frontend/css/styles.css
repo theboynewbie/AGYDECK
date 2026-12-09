@@ -1930,6 +1930,64 @@ select:disabled {
   color: #2dd4bf;
 }
 
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-field .password-input {
+  width: 100%;
+  padding-right: 44px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+.password-toggle-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.password-toggle-btn:active {
+  transform: translateY(-50%) scale(0.92);
+}
+
+.password-toggle-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.password-toggle-btn .icon-eye-closed {
+  display: none;
+}
+
+.password-toggle-btn.is-visible {
+  color: var(--accent-text);
+}
+
+.password-toggle-btn.is-visible .icon-eye-open {
+  display: none;
+}
+
+.password-toggle-btn.is-visible .icon-eye-closed {
+  display: block;
+}
+
 .auth-hero-sub {
   margin: 0;
   font-family: "Newsreader", Georgia, "Times New Roman", serif;
