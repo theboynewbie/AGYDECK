@@ -2155,8 +2155,12 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
       const meRes = await apiFetch("/api/auth/me");
       const { user } = await meRes.json();
       await initAuthenticatedApp(user);
-    } catch (_) {
-      handleUnauthorized();
+    } catch (err) {
+      if (!state.token) {
+        handleUnauthorized();
+      } else {
+        showToast(err?.message || "Gagal terhubung ke server. Coba muat ulang.");
+      }
     }
   }
 
