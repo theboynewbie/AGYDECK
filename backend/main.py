@@ -695,6 +695,36 @@ async def serve_upload(
     return FileResponse(str(target))
 
 
+@app.get("/api/workspace/files/{file_path:path}")
+async def serve_workspace_file(
+    file_path: str,
+    download: int = Query(default=1),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> FileResponse:
+    settings = db.get_settings()
+    base_workspace = Path(str(settings.get("workspace") or config.workspace)).resolve()
+    if user.get("role") == "admin":
+        workspace = base_workspace
+    else:
+        workspace = (base_workspace / "users" / user["id"]).resolve()
+
+    clean_rel = file_path.lstrip("/").replace("\\", "/")
+    target = (workspace / clean_rel).resolve()
+    try:
+        target.relative_to(workspace)
+    except ValueError:
+        raise HTTPException(status_code=403, detail="Akses path di luar workspace ditolak.")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="File tidak ditemukan di workspace.")
+    if download:
+        return FileResponse(
+            path=target,
+            filename=target.name,
+            headers={"Content-Disposition": f'attachment; filename="{target.name}"'},
+        )
+    return FileResponse(path=target, filename=target.name)
+
+
 # --- Chat streaming endpoint (all authenticated users) ---
 def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"

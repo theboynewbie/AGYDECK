@@ -448,7 +448,34 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
 </html>`;
   }
 
+  function enhanceWorkspaceLinks(container) {
+    container.querySelectorAll("a[href]").forEach((a) => {
+      const rawHref = (a.getAttribute("href") || "").trim();
+      if (!rawHref || rawHref.startsWith("#") || rawHref.startsWith("/api/") || /^(?:https?:|mailto:|tel:|data:|blob:|javascript:)/i.test(rawHref)) {
+        return;
+      }
+      let relPath = "";
+      if (rawHref.startsWith("file://")) {
+        const stripped = rawHref.replace(/^file:\/+/, "/");
+        const wsIdx = stripped.indexOf("/workspace/");
+        relPath = wsIdx !== -1 ? stripped.slice(wsIdx + "/workspace/".length) : stripped.split("/").pop();
+      } else if (rawHref.startsWith("/")) {
+        const wsIdx = rawHref.indexOf("/workspace/");
+        if (wsIdx === -1) return;
+        relPath = rawHref.slice(wsIdx + "/workspace/".length);
+      } else {
+        relPath = rawHref.replace(/^\.\//, "");
+      }
+      relPath = relPath.replace(/^users\/[^/]+\//, "").replace(/^\/+/, "");
+      if (!relPath) return;
+      a.setAttribute("href", `/api/workspace/files/${encodeURI(relPath)}?download=1`);
+      a.setAttribute("download", "");
+      a.removeAttribute("target");
+    });
+  }
+
   function enhanceCodeBlocks(container) {
+    enhanceWorkspaceLinks(container);
     container.querySelectorAll("pre").forEach((pre) => {
       if (pre.parentElement && pre.parentElement.classList.contains("code-block-wrap")) return;
       const code = pre.querySelector("code");
