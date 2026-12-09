@@ -448,26 +448,86 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
 </html>`;
   }
 
+  function _resolveWorkspaceRelPath(rawRef) {
+    const val = (rawRef || "").trim();
+    if (!val || val.startsWith("#") || val.startsWith("/api/") || /^(?:https?:|mailto:|tel:|data:|blob:|javascript:)/i.test(val)) {
+      return "";
+    }
+    let relPath = "";
+    if (val.startsWith("file://")) {
+      const stripped = val.replace(/^file:\/+/, "/");
+      const wsIdx = stripped.indexOf("/workspace/");
+      relPath = wsIdx !== -1 ? stripped.slice(wsIdx + "/workspace/".length) : stripped.split("/").pop();
+    } else if (val.startsWith("/")) {
+      const wsIdx = val.indexOf("/workspace/");
+      if (wsIdx === -1) return "";
+      relPath = val.slice(wsIdx + "/workspace/".length);
+    } else {
+      relPath = val.replace(/^\.\//, "");
+    }
+    return relPath.replace(/^users\/[^/]+\//, "").replace(/^\/+/, "");
+  }
+
+  function _createWorkspaceImageCard(relPath, altText) {
+    const cleanPath = encodeURI(relPath);
+    const viewUrl = `/api/workspace/files/${cleanPath}?download=0`;
+    const dlUrl = `/api/workspace/files/${cleanPath}?download=1`;
+    const fileName = relPath.split("/").pop() || "gambar";
+
+    const card = document.createElement("div");
+    card.className = "wa-img-card";
+
+    const previewBox = document.createElement("a");
+    previewBox.href = viewUrl;
+    previewBox.target = "_blank";
+    previewBox.rel = "noopener";
+    previewBox.className = "wa-img-preview-box";
+    const img = document.createElement("img");
+    img.src = viewUrl;
+    img.alt = altText || fileName;
+    img.loading = "lazy";
+    img.className = "wa-img-preview";
+    previewBox.append(img);
+
+    const foot = document.createElement("div");
+    foot.className = "wa-img-card-foot";
+    const nameEl = document.createElement("span");
+    nameEl.className = "wa-img-name";
+    nameEl.textContent = fileName;
+
+    const dlBtn = document.createElement("a");
+    dlBtn.href = dlUrl;
+    dlBtn.setAttribute("download", fileName);
+    dlBtn.className = "wa-img-download-btn";
+    dlBtn.innerHTML =
+      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Unduh</span>';
+
+    foot.append(nameEl, dlBtn);
+    card.append(previewBox, foot);
+    return card;
+  }
+
   function enhanceWorkspaceLinks(container) {
+    const imgExtRe = /\.(?:webp|png|jpe?g|gif|svg)$/i;
+
+    container.querySelectorAll("img[src]").forEach((img) => {
+      if (img.closest(".wa-img-card")) return;
+      const relPath = _resolveWorkspaceRelPath(img.getAttribute("src"));
+      if (!relPath) return;
+      const card = _createWorkspaceImageCard(relPath, img.getAttribute("alt"));
+      img.replaceWith(card);
+    });
+
     container.querySelectorAll("a[href]").forEach((a) => {
+      if (a.closest(".wa-img-card")) return;
       const rawHref = (a.getAttribute("href") || "").trim();
-      if (!rawHref || rawHref.startsWith("#") || rawHref.startsWith("/api/") || /^(?:https?:|mailto:|tel:|data:|blob:|javascript:)/i.test(rawHref)) {
+      const relPath = _resolveWorkspaceRelPath(rawHref);
+      if (!relPath) return;
+      if (imgExtRe.test(relPath)) {
+        const card = _createWorkspaceImageCard(relPath, a.textContent.trim());
+        a.replaceWith(card);
         return;
       }
-      let relPath = "";
-      if (rawHref.startsWith("file://")) {
-        const stripped = rawHref.replace(/^file:\/+/, "/");
-        const wsIdx = stripped.indexOf("/workspace/");
-        relPath = wsIdx !== -1 ? stripped.slice(wsIdx + "/workspace/".length) : stripped.split("/").pop();
-      } else if (rawHref.startsWith("/")) {
-        const wsIdx = rawHref.indexOf("/workspace/");
-        if (wsIdx === -1) return;
-        relPath = rawHref.slice(wsIdx + "/workspace/".length);
-      } else {
-        relPath = rawHref.replace(/^\.\//, "");
-      }
-      relPath = relPath.replace(/^users\/[^/]+\//, "").replace(/^\/+/, "");
-      if (!relPath) return;
       a.setAttribute("href", `/api/workspace/files/${encodeURI(relPath)}?download=1`);
       a.setAttribute("download", "");
       a.removeAttribute("target");

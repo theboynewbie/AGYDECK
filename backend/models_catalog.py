@@ -186,6 +186,8 @@ def apply_identity_guard(prompt: str, model_id: str | None, is_new_session: bool
         f"Note: The OSIRIS web UI has a built-in Live Preview button for ```html```, ```svg```, and framework template code blocks (PHP/Laravel Blade, Svelte, Vue, JSX/TSX, EJS, Jinja2, Go/Python/Rust HTML). "
         f"When a user asks to design, build, or review/preview a web or app UI in ANY framework (such as PHP, Laravel, Node.js, Go, Python, Svelte, Rust, etc.), NEVER say you cannot render or preview it; "
         f"provide the requested framework code AND ALWAYS include a complete, self-contained, interactive ```html``` code block (labeled Live Review / Pratinjau UI) that accurately renders the visual design, layout, styling, and interactive states so the user can click Preview immediately. "
+        f"Image/Logo/Icon Creation & Editing Rule: When the user asks to create, generate, or edit images, logos, icons, illustrations, or photos (NOT a web/app UI), DO NOT output any ```html```, ```svg```, or code blocks; "
+        f"save the resulting image file(s) inside the workspace (e.g. generated/name.webp) and display each image directly using Markdown image syntax ![Label](relative/path/file.webp) so the OSIRIS chat UI renders the image card with a direct Download button. "
         f"Permanent Anti-Slop Standard (during mode active): For all UI, web, copywriting, and code tasks, enforce the Anti-Slop filter permanently without asking the user to choose a mode — every visual choice must serve a clear hierarchy/readability purpose (avoid generic AI-slop gradients, cliché hero cards, hollow buzzwords, low-contrast text, broken mobile reflow, or redundant comments), and keep the output crafted, specific, and responsive.]"
     )
     return f"{guard}\n\n{prompt}"

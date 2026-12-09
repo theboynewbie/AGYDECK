@@ -1428,6 +1428,81 @@ select:disabled {
 }
 
 .att-remove-btn {
+  margin-left: auto;
+}
+
+.wa-img-card {
+  display: inline-flex;
+  flex-direction: column;
+  max-width: 280px;
+  margin: 6px 8px 6px 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  vertical-align: top;
+}
+
+.wa-img-preview-box {
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  min-height: 120px;
+  background-image:
+    linear-gradient(45deg, rgba(128, 128, 128, 0.08) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(128, 128, 128, 0.08) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(128, 128, 128, 0.08) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(128, 128, 128, 0.08) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.wa-img-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+.wa-img-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.wa-img-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.wa-img-download-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--wa-send-bg, #00a884);
+  color: #ffffff !important;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none !important;
+  flex-shrink: 0;
+  transition: background 140ms ease;
+}
+
+.wa-img-download-btn:hover {
+  background: var(--wa-send-hover, #008f72);
+}
   border: 0;
   background: transparent;
   color: var(--text-secondary);
