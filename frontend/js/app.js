@@ -1961,8 +1961,15 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
     }
   });
 
-  el.logoutBtn.addEventListener("click", () => {
+  el.logoutBtn.addEventListener("click", async () => {
     stopQuotaStream();
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+      });
+    } catch (_) {}
     handleUnauthorized();
   });
 
@@ -2055,11 +2062,6 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
         localStorage.setItem("agydeck_auth_token", state.token);
         history.replaceState(null, "", window.location.pathname);
       }
-    }
-
-    if (!state.token) {
-      window.location.replace("/login");
-      return;
     }
 
     try {

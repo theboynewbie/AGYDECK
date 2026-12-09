@@ -10,19 +10,79 @@ from pathlib import Path
 from typing import Any
 
 import psutil
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, Response, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .agy_runner import runner
-from .auth import create_session_token, decode_session_token, verify_password
+from .auth import create_session_token, decode_session_token, generate_pkce_pair, verify_password
 from .config import config
 from .database import db
 from .models_catalog import DEFAULT_MODEL_ID, apply_identity_guard, get_public_models, mask_output_text, normalize_model_id, resolve_engine_model
 from .web_reader import extract_urls, fetch_website_sync, format_web_context
 
-app = FastAPI(title="OSIRIS", version="1.2.0")
+_ENABLE_DOCS = os.getenv("AGYDECK_ENABLE_DOCS", "").strip().lower() in {"1", "true", "yes"}
+_SESSION_COOKIE_NAME = "osiris_session"
+
+app = FastAPI(
+    title="OSIRIS",
+    version="1.2.0",
+    docs_url="/docs" if _ENABLE_DOCS else None,
+    redoc_url="/redoc" if _ENABLE_DOCS else None,
+    openapi_url="/openapi.json" if _ENABLE_DOCS else None,
+)
+
+_ALLOWED_ORIGINS = sorted(
+    {
+        origin
+        for origin in (
+            config.public_url.rstrip("/"),
+            "http://127.0.0.1:8420",
+            "http://localhost:8420",
+        )
+        if origin
+    }
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+
+def _is_https_request(request: Request) -> bool:
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "").split(",")[0].strip().lower()
+    if proto == "https":
+        return True
+    cf_vis = request.headers.get("cf-visitor") or ""
+    return '"https"' in cf_vis.lower()
+
+
+@app.middleware("http")
+async def _security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com data:; "
+        "img-src 'self' data: blob:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self';",
+    )
+    if _is_https_request(request):
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 
 @app.on_event("startup")
@@ -107,18 +167,54 @@ def _issue_token(user: dict[str, Any]) -> str:
     )
 
 
-def get_current_user(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-    if not authorization or not authorization.lower().startswith("bearer "):
+def _set_auth_cookie(response: Response, request: Request, token: str) -> None:
+    response.set_cookie(
+        key=_SESSION_COOKIE_NAME,
+        value=token,
+        max_age=config.token_ttl_hours * 3600,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+
+
+def _extract_raw_token(
+    request: Request,
+    authorization: str | None = None,
+    query_token: str = "",
+) -> str:
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization.split(" ", 1)[1].strip()
+    cookie_token = (request.cookies.get(_SESSION_COOKIE_NAME) or "").strip()
+    if cookie_token:
+        return cookie_token
+    return query_token.strip()
+
+
+def _authenticate_raw_token(raw_token: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    if not raw_token:
         raise HTTPException(status_code=401, detail="Silakan login terlebih dahulu.")
-    token = authorization.split(" ", 1)[1].strip()
-    payload = decode_session_token(token, db.get_jwt_secret())
+    payload = decode_session_token(raw_token, db.get_jwt_secret())
     if not payload or not payload.get("sub"):
         raise HTTPException(status_code=401, detail="Sesi login telah berakhir. Silakan login ulang.")
+    jti = payload.get("jti")
+    if jti and db.is_token_revoked(str(jti)):
+        raise HTTPException(status_code=401, detail="Sesi login telah diakhiri. Silakan login ulang.")
     user = db.get_user_by_id(str(payload["sub"]))
     if not user:
         raise HTTPException(status_code=401, detail="Akun tidak ditemukan.")
     if not user.get("is_active", True):
         raise HTTPException(status_code=403, detail="Akun Anda dinonaktifkan oleh admin.")
+    return user, payload
+
+
+def get_current_user(
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    raw_token = _extract_raw_token(request, authorization=authorization)
+    user, _ = _authenticate_raw_token(raw_token)
     return user
 
 
@@ -205,7 +301,7 @@ async def auth_config() -> dict[str, Any]:
 
 
 @app.post("/api/auth/register")
-async def auth_register(body: RegisterRequest, request: Request) -> dict[str, Any]:
+async def auth_register(body: RegisterRequest, request: Request, response: Response) -> dict[str, Any]:
     _check_auth_rate_limit(request, "register", max_attempts=8, window_seconds=60)
     email = body.email.strip().lower()
     if "@" not in email or "." not in email.split("@")[-1]:
@@ -223,11 +319,13 @@ async def auth_register(body: RegisterRequest, request: Request) -> dict[str, An
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    return {"token": _issue_token(user), "user": user}
+    token = _issue_token(user)
+    _set_auth_cookie(response, request, token)
+    return {"token": token, "user": user}
 
 
 @app.post("/api/auth/login")
-async def auth_login(body: LoginRequest, request: Request) -> dict[str, Any]:
+async def auth_login(body: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
     _check_auth_rate_limit(request, "login", max_attempts=10, window_seconds=60)
     ident = (body.identifier or body.email).strip()
     if not ident:
@@ -239,7 +337,24 @@ async def auth_login(body: LoginRequest, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=403, detail="Akun Anda dinonaktifkan oleh admin.")
     user = db.get_user_by_id(user_record["id"])
     assert user is not None
-    return {"token": _issue_token(user), "user": user}
+    token = _issue_token(user)
+    _set_auth_cookie(response, request, token)
+    return {"token": token, "user": user}
+
+
+@app.post("/api/auth/logout")
+async def auth_logout(
+    request: Request,
+    response: Response,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    raw_token = _extract_raw_token(request, authorization=authorization)
+    if raw_token:
+        payload = decode_session_token(raw_token, db.get_jwt_secret())
+        if payload and payload.get("jti"):
+            db.revoke_token(str(payload["jti"]), int(payload.get("exp") or 0))
+    response.delete_cookie(key=_SESSION_COOKIE_NAME, path="/")
+    return {"ok": True}
 
 
 @app.get("/api/auth/me")
@@ -302,8 +417,13 @@ async def google_login(request: Request) -> RedirectResponse:
         _OAUTH_STATES.pop(k, None)
 
     state = secrets.token_urlsafe(24)
+    code_verifier, code_challenge = generate_pkce_pair()
     redirect_uri = _build_google_redirect_uri(request)
-    _OAUTH_STATES[state] = {"exp": now + 600, "redirect_uri": redirect_uri}
+    _OAUTH_STATES[state] = {
+        "exp": now + 600,
+        "redirect_uri": redirect_uri,
+        "code_verifier": code_verifier,
+    }
     params = urllib.parse.urlencode(
         {
             "client_id": config.google_client_id,
@@ -311,6 +431,8 @@ async def google_login(request: Request) -> RedirectResponse:
             "response_type": "code",
             "scope": "openid email profile",
             "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
             "prompt": "select_account",
         }
     )
@@ -326,16 +448,18 @@ async def google_callback(request: Request, code: str = "", state: str = "", err
         return RedirectResponse(url="/login#auth_error=Sesi+OAuth+kedaluwarsa")
 
     redirect_uri = str(state_entry.get("redirect_uri") or _build_google_redirect_uri(request))
+    code_verifier = str(state_entry.get("code_verifier") or "")
     try:
-        token_data = urllib.parse.urlencode(
-            {
-                "code": code,
-                "client_id": config.google_client_id,
-                "client_secret": config.google_client_secret,
-                "redirect_uri": redirect_uri,
-                "grant_type": "authorization_code",
-            }
-        ).encode("utf-8")
+        token_form = {
+            "code": code,
+            "client_id": config.google_client_id,
+            "client_secret": config.google_client_secret,
+            "redirect_uri": redirect_uri,
+            "grant_type": "authorization_code",
+        }
+        if code_verifier:
+            token_form["code_verifier"] = code_verifier
+        token_data = urllib.parse.urlencode(token_form).encode("utf-8")
         token_req = urllib.request.Request(
             "https://oauth2.googleapis.com/token",
             data=token_data,
@@ -367,7 +491,9 @@ async def google_callback(request: Request, code: str = "", state: str = "", err
             return RedirectResponse(url="/login#auth_error=Akun+Anda+dinonaktifkan+oleh+admin")
 
         session_token = _issue_token(user)
-        return RedirectResponse(url=f"/#google_token={urllib.parse.quote(session_token)}")
+        resp = RedirectResponse(url=f"/#google_token={urllib.parse.quote(session_token)}")
+        _set_auth_cookie(resp, request, session_token)
+        return resp
     except Exception:
         return RedirectResponse(url="/login#auth_error=Gagal+memproses+login+Google")
 
@@ -550,23 +676,14 @@ async def upload_file(
 
 @app.get("/api/uploads/{owner_id}/{stored_name}")
 async def serve_upload(
+    request: Request,
     owner_id: str,
     stored_name: str,
     token: str = Query(default=""),
     authorization: str | None = Header(default=None),
 ) -> FileResponse:
-    raw_token = ""
-    if authorization and authorization.lower().startswith("bearer "):
-        raw_token = authorization.split(" ", 1)[1].strip()
-    elif token.strip():
-        raw_token = token.strip()
-
-    payload = decode_session_token(raw_token, db.get_jwt_secret()) if raw_token else None
-    if not payload or not payload.get("sub"):
-        raise HTTPException(status_code=401, detail="Unauthorized.")
-    user = db.get_user_by_id(str(payload["sub"]))
-    if not user or not user.get("is_active", True):
-        raise HTTPException(status_code=401, detail="Unauthorized.")
+    raw_token = _extract_raw_token(request, authorization=authorization, query_token=token)
+    user, _ = _authenticate_raw_token(raw_token)
     if user["id"] != owner_id and user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Forbidden.")
 
@@ -586,10 +703,14 @@ def _sse(event: str, data: dict[str, Any]) -> str:
 @app.post("/api/chat/stream")
 async def chat_stream(
     body: ChatStreamRequest,
+    request: Request,
     user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamingResponse:
+    _check_auth_rate_limit(request, f"chat:{user['id']}", max_attempts=30, window_seconds=60)
     settings = db.get_settings()
     prompt = body.prompt.strip()
+    if len(prompt) > 24000:
+        raise HTTPException(status_code=400, detail="Panjang prompt maksimal 24.000 karakter.")
     valid_attachments: list[dict[str, Any]] = []
     if body.attachments:
         user_upload_dir = (_get_uploads_root() / user["id"]).resolve()
@@ -986,13 +1107,14 @@ async def system_quota(_admin: dict[str, Any] = Depends(require_admin)) -> dict[
 
 
 @app.get("/api/system/quota/stream")
-async def system_quota_stream(token: str = Query(default="")) -> StreamingResponse:
-    # EventSource cannot set custom headers, so accept Bearer token via query param
-    payload = decode_session_token(token.strip(), db.get_jwt_secret())
-    if not payload or not payload.get("sub"):
-        raise HTTPException(status_code=401, detail="Unauthorized.")
-    user = db.get_user_by_id(str(payload["sub"]))
-    if not user or not user.get("is_active", True) or user.get("role") != "admin":
+async def system_quota_stream(
+    request: Request,
+    token: str = Query(default=""),
+    authorization: str | None = Header(default=None),
+) -> StreamingResponse:
+    raw_token = _extract_raw_token(request, authorization=authorization, query_token=token)
+    user, _ = _authenticate_raw_token(raw_token)
+    if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Akses khusus Admin.")
 
     async def quota_events():

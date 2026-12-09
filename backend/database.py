@@ -96,6 +96,11 @@ class Database:
                     value TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS revoked_tokens (
+                    jti TEXT PRIMARY KEY,
+                    exp INTEGER NOT NULL
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_messages_session
                 ON messages(session_id, created_at);
                 """
@@ -713,6 +718,27 @@ class Database:
             "total_tokens": total_tokens,
             "avg_duration_seconds": avg_duration,
         }
+
+    def revoke_token(self, jti: str, exp: int) -> None:
+        if not jti:
+            return
+        now_ts = int(datetime.now(timezone.utc).timestamp())
+        with self._conn() as conn:
+            conn.execute("DELETE FROM revoked_tokens WHERE exp < ?", (now_ts,))
+            conn.execute(
+                "INSERT OR IGNORE INTO revoked_tokens (jti, exp) VALUES (?, ?)",
+                (jti, int(exp)),
+            )
+
+    def is_token_revoked(self, jti: str | None) -> bool:
+        if not jti:
+            return False
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM revoked_tokens WHERE jti = ?",
+                (jti,),
+            ).fetchone()
+            return row is not None
 
 
 db = Database(config.db_path)
