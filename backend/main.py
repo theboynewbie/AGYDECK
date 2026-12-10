@@ -1437,7 +1437,6 @@ async def public_v1_chat(
                 sandbox=True,
                 skip_permissions=False,
                 timeout_seconds=timeout_s,
-                active_model_id=normalize_model_id(key_rec.get("model")) or DEFAULT_MODEL_ID,
             ):
                 ev_name = ev["event"]
                 data = ev["data"]
@@ -1501,7 +1500,6 @@ async def public_v1_chat_stream(
                     sandbox=True,
                     skip_permissions=False,
                     timeout_seconds=timeout_s,
-                    active_model_id=normalize_model_id(key_rec.get("model")) or DEFAULT_MODEL_ID,
                 ):
                     ev_name = ev["event"]
                     data = ev["data"]
