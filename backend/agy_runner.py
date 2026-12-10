@@ -298,7 +298,7 @@ class AgyRunner:
         if effort.strip():
             cmd += ["--effort", effort.strip()]
         if sandbox:
-            cmd.append("--sandbox")
+            cmd.extend(["--sandbox", "--disable-slash-commands"])
         elif skip_permissions:
             cmd.append("--dangerously-skip-permissions")
         if timeout_seconds > 0:

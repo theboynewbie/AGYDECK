@@ -21,6 +21,7 @@ from .auth import create_session_token, decode_session_token, generate_pkce_pair
 from .config import config
 from .database import db
 from .models_catalog import DEFAULT_MODEL_ID, apply_identity_guard, get_public_models, mask_output_text, normalize_model_id, resolve_engine_model
+from .security_guard import detect_server_access_attempt
 from .web_reader import extract_urls, fetch_website_sync, format_web_context
 
 _ENABLE_DOCS = os.getenv("AGYDECK_ENABLE_DOCS", "").strip().lower() in {"1", "true", "yes"}
@@ -861,12 +862,27 @@ async def chat_stream(
         engine_prompt,
         model_id=model_alias,
         is_new_session=not bool(session.get("agy_conversation_id")),
+        allow_server_tools=is_admin,
     )
 
     cmd_lower = prompt.lower().strip()
 
     async def event_generator():
         yield _sse("session", {"session": session, "user_message": user_msg})
+
+        if not is_admin:
+            blocked_reason = detect_server_access_attempt(prompt)
+            if blocked_reason:
+                assistant_msg = db.add_message(
+                    session_id=session_id,
+                    role="assistant",
+                    content=blocked_reason,
+                    duration_seconds=0.0,
+                    status="SUCCESS",
+                )
+                yield _sse("token", {"text": blocked_reason})
+                yield _sse("done", {"session": session, "assistant_message": assistant_msg})
+                return
 
         # Intercept /usage and /models so responses always use masked AgyDeck model names
         if cmd_lower in {"/usage", "/quota"}:
@@ -1386,6 +1402,9 @@ async def _prepare_public_chat(
     prompt_text = body.message.strip()
     if not prompt_text:
         raise HTTPException(status_code=400, detail="Pesan tidak boleh kosong.")
+    blocked_reason = detect_server_access_attempt(prompt_text)
+    if blocked_reason:
+        raise HTTPException(status_code=403, detail=blocked_reason)
 
     conv = db.get_or_create_api_conversation(key_rec["id"], body.conversation_id)
     custom_sys = str(key_rec.get("system_prompt") or "").strip()
@@ -1406,6 +1425,7 @@ async def _prepare_public_chat(
         composed,
         model_id=model_alias,
         is_new_session=not bool(conv.get("agy_conversation_id")),
+        allow_server_tools=False,
     )
     settings = db.get_settings()
     base_ws = Path(str(settings.get("workspace") or config.workspace)).resolve()
