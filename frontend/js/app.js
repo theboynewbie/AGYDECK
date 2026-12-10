@@ -309,7 +309,12 @@
       return div.innerHTML.replace(/\n/g, "<br>");
     }
     const html = window.marked.parse(rawText || "", { breaks: true, gfm: true });
-    const clean = typeof window.DOMPurify !== "undefined" ? window.DOMPurify.sanitize(html) : html;
+    const clean =
+      typeof window.DOMPurify !== "undefined"
+        ? window.DOMPurify.sanitize(html, {
+            ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|file):|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i,
+          })
+        : html;
     return clean;
   }
 
@@ -551,7 +556,7 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
         return;
       }
       a.setAttribute("href", `/api/workspace/files/${encodeURI(relPath)}?download=1`);
-      a.setAttribute("download", "");
+      a.setAttribute("download", relPath.split("/").pop() || "");
       a.removeAttribute("target");
     });
   }
