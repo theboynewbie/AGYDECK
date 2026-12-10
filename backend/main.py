@@ -65,11 +65,12 @@ def _is_https_request(request: Request) -> bool:
 @app.middleware("http")
 async def _security_headers_middleware(request: Request, call_next):
     if request.url.path.startswith("/api/v1/") and request.method == "OPTIONS":
-        req_origin = (request.headers.get("origin") or "*").strip()
+        raw_origin = (request.headers.get("origin") or "").strip()
+        cors_val = "*" if not raw_origin or raw_origin == "null" else raw_origin
         return Response(
             status_code=204,
             headers={
-                "Access-Control-Allow-Origin": req_origin,
+                "Access-Control-Allow-Origin": cors_val,
                 "Access-Control-Allow-Methods": "POST, OPTIONS",
                 "Access-Control-Allow-Headers": "Content-Type, X-API-Key, Authorization",
                 "Access-Control-Max-Age": "86400",
@@ -77,6 +78,13 @@ async def _security_headers_middleware(request: Request, call_next):
             },
         )
     response = await call_next(request)
+    if request.url.path.startswith("/api/v1/"):
+        raw_origin = (request.headers.get("origin") or "").strip()
+        response.headers.setdefault(
+            "Access-Control-Allow-Origin",
+            "*" if not raw_origin or raw_origin == "null" else raw_origin,
+        )
+        response.headers.setdefault("Vary", "Origin")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     if request.url.path == "/widget.js":
         response.headers.setdefault("Cross-Origin-Resource-Policy", "cross-origin")
