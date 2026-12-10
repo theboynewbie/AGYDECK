@@ -64,8 +64,22 @@ def _is_https_request(request: Request) -> bool:
 
 @app.middleware("http")
 async def _security_headers_middleware(request: Request, call_next):
+    if request.url.path.startswith("/api/v1/") and request.method == "OPTIONS":
+        req_origin = (request.headers.get("origin") or "*").strip()
+        return Response(
+            status_code=204,
+            headers={
+                "Access-Control-Allow-Origin": req_origin,
+                "Access-Control-Allow-Methods": "POST, OPTIONS",
+                "Access-Control-Allow-Headers": "Content-Type, X-API-Key, Authorization",
+                "Access-Control-Max-Age": "86400",
+                "Vary": "Origin",
+            },
+        )
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    if request.url.path == "/widget.js":
+        response.headers.setdefault("Cross-Origin-Resource-Policy", "cross-origin")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
@@ -1232,6 +1246,305 @@ async def admin_delete_user(
     if not deleted:
         raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
     return {"deleted": True}
+
+
+# --- API Keys & Public Website Chatbot API (v1) ---
+class ApiKeyCreateRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=80)
+    model: str = Field(default="swift", max_length=32)
+    effort: str = Field(default="medium", max_length=16)
+    system_prompt: str = Field(default="", max_length=4000)
+    allowed_origins: str = Field(default="*", max_length=1000)
+    daily_limit: int = Field(default=200, ge=1, le=100000)
+
+
+class ApiKeyUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=80)
+    model: str | None = Field(default=None, max_length=32)
+    effort: str | None = Field(default=None, max_length=16)
+    system_prompt: str | None = Field(default=None, max_length=4000)
+    allowed_origins: str | None = Field(default=None, max_length=1000)
+    daily_limit: int | None = Field(default=None, ge=1, le=100000)
+    is_active: bool | None = None
+
+
+class PublicChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=12000)
+    conversation_id: str | None = Field(default=None, max_length=64)
+
+
+@app.get("/api/keys")
+async def list_api_keys(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    scope_uid = None if user.get("role") == "admin" else user["id"]
+    return {"keys": db.list_api_keys(user_id=scope_uid)}
+
+
+@app.post("/api/keys")
+async def create_api_key(
+    body: ApiKeyCreateRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    model_alias = normalize_model_id(body.model) or DEFAULT_MODEL_ID
+    key_meta, raw_key = db.create_api_key(
+        user_id=user["id"],
+        name=body.name,
+        model=model_alias,
+        effort=body.effort or "medium",
+        system_prompt=body.system_prompt,
+        allowed_origins=body.allowed_origins or "*",
+        daily_limit=body.daily_limit,
+    )
+    return {"key": key_meta, "raw_key": raw_key}
+
+
+@app.patch("/api/keys/{key_id}")
+async def update_api_key(
+    key_id: str,
+    body: ApiKeyUpdateRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    scope_uid = None if user.get("role") == "admin" else user["id"]
+    model_alias = normalize_model_id(body.model) if body.model is not None else None
+    updated = db.update_api_key(
+        key_id,
+        user_id=scope_uid,
+        name=body.name,
+        model=model_alias or None,
+        effort=body.effort,
+        system_prompt=body.system_prompt,
+        allowed_origins=body.allowed_origins,
+        daily_limit=body.daily_limit,
+        is_active=body.is_active,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="API key tidak ditemukan.")
+    return {"key": updated}
+
+
+@app.delete("/api/keys/{key_id}")
+async def delete_api_key(
+    key_id: str,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    scope_uid = None if user.get("role") == "admin" else user["id"]
+    if not db.delete_api_key(key_id, user_id=scope_uid):
+        raise HTTPException(status_code=404, detail="API key tidak ditemukan.")
+    return {"deleted": True}
+
+
+def _check_origin_allowed(request: Request, allowed_origins_raw: str) -> str:
+    req_origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    allowed = [o.strip().rstrip("/") for o in (allowed_origins_raw or "*").split(",") if o.strip()]
+    if not allowed or "*" in allowed:
+        return req_origin or "*"
+    if req_origin:
+        if req_origin in allowed:
+            return req_origin
+        raise HTTPException(status_code=403, detail=f"Origin '{req_origin}' tidak diizinkan untuk API key ini.")
+    referer = (request.headers.get("referer") or "").strip()
+    if referer:
+        p = urllib.parse.urlparse(referer)
+        ref_origin = f"{p.scheme}://{p.netloc}".rstrip("/")
+        if ref_origin in allowed:
+            return ref_origin
+        raise HTTPException(status_code=403, detail=f"Referer '{ref_origin}' tidak diizinkan untuk API key ini.")
+    return allowed[0]
+
+
+def _auth_public_api_key(
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> tuple[dict[str, Any], str]:
+    raw_key = (x_api_key or "").strip()
+    if not raw_key and authorization and authorization.lower().startswith("bearer "):
+        raw_key = authorization.split(" ", 1)[1].strip()
+    key_rec = db.authenticate_api_key(raw_key)
+    if not key_rec:
+        raise HTTPException(status_code=401, detail="API key tidak valid.")
+    if not key_rec.get("is_active"):
+        raise HTTPException(status_code=403, detail="API key sedang dinonaktifkan.")
+    cors_origin = _check_origin_allowed(request, str(key_rec.get("allowed_origins") or "*"))
+    _check_auth_rate_limit(request, f"apikey:{key_rec['id']}", max_attempts=30, window_seconds=60)
+    if int(key_rec.get("requests_today") or 0) >= int(key_rec.get("daily_limit") or 200):
+        raise HTTPException(status_code=429, detail="Kuota harian API key ini telah tercapai.")
+    return key_rec, cors_origin
+
+
+async def _prepare_public_chat(
+    key_rec: dict[str, Any],
+    body: PublicChatRequest,
+) -> tuple[dict[str, Any], str, str, str, Path, int]:
+    prompt_text = body.message.strip()
+    if not prompt_text:
+        raise HTTPException(status_code=400, detail="Pesan tidak boleh kosong.")
+
+    conv = db.get_or_create_api_conversation(key_rec["id"], body.conversation_id)
+    custom_sys = str(key_rec.get("system_prompt") or "").strip()
+    composed = f"[Chatbot Persona Instruction: {custom_sys}]\n\n{prompt_text}" if custom_sys else prompt_text
+
+    urls = extract_urls(prompt_text, limit=2)
+    if urls:
+        pages = [await asyncio.to_thread(fetch_website_sync, u, False) for u in urls]
+        web_ctx = format_web_context(pages)
+        if web_ctx:
+            composed = f"{composed}\n\n{web_ctx}"
+
+    model_alias = normalize_model_id(key_rec.get("model")) or DEFAULT_MODEL_ID
+    effort = str(key_rec.get("effort") or "medium")
+    engine_model, engine_effort = resolve_engine_model(model_alias, effort)
+
+    final_prompt = apply_identity_guard(
+        composed,
+        model_id=model_alias,
+        is_new_session=not bool(conv.get("agy_conversation_id")),
+    )
+    settings = db.get_settings()
+    base_ws = Path(str(settings.get("workspace") or config.workspace)).resolve()
+    ws = (base_ws / "api_keys" / key_rec["id"]).resolve()
+    ws.mkdir(parents=True, exist_ok=True)
+    timeout_s = int(settings.get("timeout_seconds") or 300)
+    return conv, final_prompt, engine_model, engine_effort, ws, timeout_s
+
+
+@app.post("/api/v1/chat")
+async def public_v1_chat(
+    body: PublicChatRequest,
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> JSONResponse:
+    key_rec, cors_origin = _auth_public_api_key(request, x_api_key=x_api_key, authorization=authorization)
+    conv, final_prompt, engine_model, engine_effort, ws, timeout_s = await _prepare_public_chat(key_rec, body)
+    db.increment_api_key_usage(key_rec["id"])
+
+    lock_key = f"api:{conv['id']}"
+    lock = runner.get_lock(lock_key)
+    reply_parts: list[str] = []
+    usage: dict[str, Any] = {}
+    duration_s = 0.0
+    error_msg = ""
+
+    async with lock:
+        async with runner._global_sem:
+            async for ev in runner.stream_prompt(
+                session_id=lock_key,
+                prompt=final_prompt,
+                agy_conversation_id=conv.get("agy_conversation_id") or None,
+                model=engine_model,
+                effort=engine_effort,
+                workspace=ws,
+                sandbox=True,
+                skip_permissions=False,
+                timeout_seconds=timeout_s,
+                active_model_id=normalize_model_id(key_rec.get("model")) or DEFAULT_MODEL_ID,
+            ):
+                ev_name = ev["event"]
+                data = ev["data"]
+                if ev_name == "token":
+                    reply_parts.append(data.get("text") or "")
+                elif ev_name == "error":
+                    error_msg = str(data.get("error") or "Gagal memproses pesan.")
+                elif ev_name == "done":
+                    if data.get("agy_conversation_id"):
+                        db.update_api_conversation_agy_id(conv["id"], str(data["agy_conversation_id"]))
+                    if data.get("content"):
+                        reply_parts = [str(data["content"])]
+                    usage = data.get("usage") or {}
+                    duration_s = float(data.get("duration_seconds") or 0.0)
+
+    cors_headers = {
+        "Access-Control-Allow-Origin": cors_origin,
+        "Vary": "Origin",
+    }
+    if error_msg:
+        return JSONResponse(status_code=502, content={"ok": False, "error": error_msg}, headers=cors_headers)
+
+    reply_text = mask_output_text("".join(reply_parts).strip(), active_model_id=key_rec.get("model"))
+    return JSONResponse(
+        content={
+            "ok": True,
+            "reply": reply_text,
+            "conversation_id": conv["id"],
+            "model": normalize_model_id(key_rec.get("model")) or DEFAULT_MODEL_ID,
+            "usage": usage,
+            "duration_seconds": duration_s,
+        },
+        headers=cors_headers,
+    )
+
+
+@app.post("/api/v1/chat/stream")
+async def public_v1_chat_stream(
+    body: PublicChatRequest,
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> StreamingResponse:
+    key_rec, cors_origin = _auth_public_api_key(request, x_api_key=x_api_key, authorization=authorization)
+    conv, final_prompt, engine_model, engine_effort, ws, timeout_s = await _prepare_public_chat(key_rec, body)
+    db.increment_api_key_usage(key_rec["id"])
+
+    lock_key = f"api:{conv['id']}"
+    lock = runner.get_lock(lock_key)
+
+    async def event_stream():
+        async with lock:
+            async with runner._global_sem:
+                async for ev in runner.stream_prompt(
+                    session_id=lock_key,
+                    prompt=final_prompt,
+                    agy_conversation_id=conv.get("agy_conversation_id") or None,
+                    model=engine_model,
+                    effort=engine_effort,
+                    workspace=ws,
+                    sandbox=True,
+                    skip_permissions=False,
+                    timeout_seconds=timeout_s,
+                    active_model_id=normalize_model_id(key_rec.get("model")) or DEFAULT_MODEL_ID,
+                ):
+                    ev_name = ev["event"]
+                    data = ev["data"]
+                    if ev_name == "token":
+                        yield _sse("token", {"text": data.get("text") or ""})
+                    elif ev_name == "error":
+                        yield _sse("error", {"error": data.get("error") or "Error"})
+                    elif ev_name == "done":
+                        if data.get("agy_conversation_id"):
+                            db.update_api_conversation_agy_id(conv["id"], str(data["agy_conversation_id"]))
+                        yield _sse(
+                            "done",
+                            {
+                                "conversation_id": conv["id"],
+                                "reply": mask_output_text(
+                                    str(data.get("content") or ""),
+                                    active_model_id=key_rec.get("model"),
+                                ),
+                                "usage": data.get("usage") or {},
+                                "duration_seconds": data.get("duration_seconds") or 0,
+                            },
+                        )
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+            "Access-Control-Allow-Origin": cors_origin,
+            "Vary": "Origin",
+        },
+    )
+
+
+@app.get("/widget.js")
+async def chatbot_widget_js() -> FileResponse:
+    return FileResponse(
+        str(config.frontend_dir / "widget.js"),
+        media_type="application/javascript; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
 
 
 # --- Frontend static serving ---

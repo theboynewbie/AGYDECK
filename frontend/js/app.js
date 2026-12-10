@@ -37,6 +37,21 @@
     userNameText: document.getElementById("userNameText"),
     userHandleText: document.getElementById("userHandleText"),
     userRoleBadge: document.getElementById("userRoleBadge"),
+    apiKeyForm: document.getElementById("apiKeyForm"),
+    apiKeyName: document.getElementById("apiKeyName"),
+    apiKeyModel: document.getElementById("apiKeyModel"),
+    apiKeyLimit: document.getElementById("apiKeyLimit"),
+    apiKeyOrigins: document.getElementById("apiKeyOrigins"),
+    apiKeySystemPrompt: document.getElementById("apiKeySystemPrompt"),
+    createApiKeyBtn: document.getElementById("createApiKeyBtn"),
+    refreshApiKeysBtn: document.getElementById("refreshApiKeysBtn"),
+    apiKeysList: document.getElementById("apiKeysList"),
+    apiKeySecretBox: document.getElementById("apiKeySecretBox"),
+    apiCreatedKeyInput: document.getElementById("apiCreatedKeyInput"),
+    copyCreatedKeyBtn: document.getElementById("copyCreatedKeyBtn"),
+    apiEmbedSnippet: document.getElementById("apiEmbedSnippet"),
+    copyEmbedBtn: document.getElementById("copyEmbedBtn"),
+    apiCurlSnippet: document.getElementById("apiCurlSnippet"),
     logoutBtn: document.getElementById("logoutBtn"),
     themeToggleBtn: document.getElementById("themeToggleBtn"),
     themeIconDark: document.getElementById("themeIconDark"),
@@ -55,6 +70,7 @@
       runtime: document.getElementById("view-runtime"),
       settings: document.getElementById("view-settings"),
       account: document.getElementById("view-account"),
+      api: document.getElementById("view-api"),
       users: document.getElementById("view-users"),
     },
 
@@ -240,7 +256,7 @@
   }
 
   function switchView(viewName) {
-    const allowedForUser = ["chat", "account"];
+    const allowedForUser = ["chat", "account", "api"];
     if (!allowedForUser.includes(viewName) && (!state.user || state.user.role !== "admin")) {
       showToast("Fitur ini khusus Admin.");
       viewName = "chat";
@@ -274,6 +290,10 @@
       el.pageTitle.textContent = "Akun Saya";
       el.pageSubtitle.textContent = "Kelola nama, username, email, dan kata sandi Anda";
       populateAccountForm();
+    } else if (viewName === "api") {
+      el.pageTitle.textContent = "API & Chatbot";
+      el.pageSubtitle.textContent = "API Key & widget chatbot untuk website eksternal";
+      loadApiKeys();
     } else if (viewName === "users") {
       el.pageTitle.textContent = "Kelola Pengguna";
       el.pageSubtitle.textContent = "Atur profil, role, status, dan reset kata sandi pengguna";
@@ -2062,6 +2082,140 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
       el.submitResetPwdBtn.disabled = false;
     }
   });
+
+  async function loadApiKeys() {
+    if (!el.apiKeysList) return;
+    el.apiKeysList.innerHTML = '<p class="empty-note">Memuat daftar API key...</p>';
+    try {
+      const res = await apiFetch("/api/keys");
+      const { keys } = await res.json();
+      renderApiKeys(keys || []);
+    } catch (err) {
+      el.apiKeysList.innerHTML = `<p class="error-text">${err.message}</p>`;
+    }
+  }
+
+  function renderApiKeys(keys) {
+    if (!el.apiKeysList) return;
+    el.apiKeysList.innerHTML = "";
+    if (!keys.length) {
+      el.apiKeysList.innerHTML = '<p class="empty-note">Belum ada API key. Buat satu di form atas.</p>';
+      return;
+    }
+    keys.forEach((k) => {
+      const card = document.createElement("div");
+      card.className = "user-row";
+      const info = document.createElement("div");
+      info.className = "user-row-info";
+      const title = document.createElement("div");
+      title.className = "user-row-name";
+      title.textContent = `${k.name} `;
+      const badge = document.createElement("span");
+      badge.className = `role-badge ${k.is_active ? "is-admin" : ""}`;
+      badge.textContent = k.is_active ? "Aktif" : "Nonaktif";
+      title.append(badge);
+
+      const meta = document.createElement("div");
+      meta.className = "user-row-meta";
+      meta.textContent = `${k.key_prefix} · Model: ${k.model} · Hari ini: ${k.requests_today}/${k.daily_limit} · Origin: ${k.allowed_origins}`;
+      info.append(title, meta);
+
+      const actions = document.createElement("div");
+      actions.className = "user-row-actions";
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "btn-subtle btn-xs";
+      toggleBtn.textContent = k.is_active ? "Nonaktifkan" : "Aktifkan";
+      toggleBtn.addEventListener("click", async () => {
+        try {
+          await apiFetch(`/api/keys/${k.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ is_active: !k.is_active }),
+          });
+          await loadApiKeys();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn-danger btn-xs";
+      delBtn.textContent = "Hapus";
+      delBtn.addEventListener("click", async () => {
+        if (!confirm(`Hapus API key "${k.name}"? Website yang memakai key ini tidak akan bisa mengakses chatbot lagi.`)) return;
+        try {
+          await apiFetch(`/api/keys/${k.id}`, { method: "DELETE" });
+          await loadApiKeys();
+          showToast("API key dihapus.");
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+
+      actions.append(toggleBtn, delBtn);
+      card.append(info, actions);
+      el.apiKeysList.append(card);
+    });
+  }
+
+  if (el.apiKeyForm) {
+    el.apiKeyForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      el.createApiKeyBtn.disabled = true;
+      try {
+        const res = await apiFetch("/api/keys", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: el.apiKeyName.value.trim(),
+            model: el.apiKeyModel.value,
+            system_prompt: el.apiKeySystemPrompt.value.trim(),
+            allowed_origins: el.apiKeyOrigins.value.trim() || "*",
+            daily_limit: Number(el.apiKeyLimit.value) || 200,
+          }),
+        });
+        const data = await res.json();
+        const origin = window.location.origin;
+        const rawKey = data.raw_key || "";
+        const botName = (data.key && data.key.name) || "Asisten OSIRIS";
+        el.apiCreatedKeyInput.value = rawKey;
+        el.apiEmbedSnippet.value = `<script src="${origin}/widget.js" data-key="${rawKey}" data-title="${botName}"><\/script>`;
+        el.apiCurlSnippet.value =
+          `curl -X POST "${origin}/api/v1/chat" \\\n` +
+          `  -H "Content-Type: application/json" \\\n` +
+          `  -H "X-API-Key: ${rawKey}" \\\n` +
+          `  -d '{"message":"Halo, ada yang bisa dibantu?"}'`;
+        el.apiKeySecretBox.hidden = false;
+        el.apiKeyName.value = "";
+        el.apiKeySystemPrompt.value = "";
+        await loadApiKeys();
+        showToast("API Key chatbot berhasil dibuat.");
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        el.createApiKeyBtn.disabled = false;
+      }
+    });
+  }
+
+  if (el.refreshApiKeysBtn) {
+    el.refreshApiKeysBtn.addEventListener("click", loadApiKeys);
+  }
+  if (el.copyCreatedKeyBtn) {
+    el.copyCreatedKeyBtn.addEventListener("click", async () => {
+      await copyToClipboard(el.apiCreatedKeyInput.value);
+      showToast("API Key disalin.");
+    });
+  }
+  if (el.copyEmbedBtn) {
+    el.copyEmbedBtn.addEventListener("click", async () => {
+      await copyToClipboard(el.apiEmbedSnippet.value);
+      showToast("Kode embed widget disalin.");
+    });
+  }
 
   el.logoutBtn.addEventListener("click", async () => {
     stopQuotaStream();

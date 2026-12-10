@@ -1,3 +1,4 @@
+import hashlib
 import json
 import secrets
 import sqlite3
@@ -99,6 +100,34 @@ class Database:
                 CREATE TABLE IF NOT EXISTS revoked_tokens (
                     jti TEXT PRIMARY KEY,
                     exp INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS api_keys (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    key_prefix TEXT NOT NULL,
+                    key_hash TEXT NOT NULL UNIQUE,
+                    model TEXT NOT NULL DEFAULT 'swift',
+                    effort TEXT NOT NULL DEFAULT 'medium',
+                    system_prompt TEXT DEFAULT '',
+                    allowed_origins TEXT DEFAULT '*',
+                    daily_limit INTEGER NOT NULL DEFAULT 200,
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    requests_today INTEGER NOT NULL DEFAULT 0,
+                    last_used_date TEXT DEFAULT '',
+                    last_used_at TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS api_conversations (
+                    id TEXT PRIMARY KEY,
+                    api_key_id TEXT NOT NULL,
+                    agy_conversation_id TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (api_key_id) REFERENCES api_keys(id) ON DELETE CASCADE
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_messages_session
@@ -739,6 +768,212 @@ class Database:
                 (jti,),
             ).fetchone()
             return row is not None
+
+    @staticmethod
+    def _hash_api_key(raw_key: str) -> str:
+        return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _public_api_key(row: sqlite3.Row | dict[str, Any] | None) -> dict[str, Any] | None:
+        if not row:
+            return None
+        d = dict(row)
+        d.pop("key_hash", None)
+        d["is_active"] = bool(d.get("is_active", 1))
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        if d.get("last_used_date") != today:
+            d["requests_today"] = 0
+        return d
+
+    def create_api_key(
+        self,
+        user_id: str,
+        name: str,
+        model: str = "swift",
+        effort: str = "medium",
+        system_prompt: str = "",
+        allowed_origins: str = "*",
+        daily_limit: int = 200,
+    ) -> tuple[dict[str, Any], str]:
+        raw_key = f"osr_{secrets.token_urlsafe(32)}"
+        key_hash = self._hash_api_key(raw_key)
+        key_prefix = f"{raw_key[:10]}...{raw_key[-4:]}"
+        key_id = uuid.uuid4().hex[:12]
+        now = _utc_now()
+        with self._conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO api_keys (
+                    id, user_id, name, key_prefix, key_hash,
+                    model, effort, system_prompt, allowed_origins,
+                    daily_limit, is_active, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                """,
+                (
+                    key_id,
+                    user_id,
+                    name.strip()[:80] or "Website Chatbot",
+                    key_prefix,
+                    key_hash,
+                    (model or "swift").strip(),
+                    (effort or "medium").strip(),
+                    (system_prompt or "").strip()[:4000],
+                    (allowed_origins or "*").strip()[:1000] or "*",
+                    max(1, min(100000, int(daily_limit))),
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM api_keys WHERE id = ?", (key_id,)).fetchone()
+        return self._public_api_key(row), raw_key  # type: ignore[return-value]
+
+    def list_api_keys(self, user_id: str | None = None) -> list[dict[str, Any]]:
+        with self._conn() as conn:
+            if user_id:
+                rows = conn.execute(
+                    "SELECT * FROM api_keys WHERE user_id = ? ORDER BY created_at DESC",
+                    (user_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM api_keys ORDER BY created_at DESC"
+                ).fetchall()
+        return [self._public_api_key(r) for r in rows if r]  # type: ignore[misc]
+
+    def get_api_key(self, key_id: str, user_id: str | None = None) -> dict[str, Any] | None:
+        with self._conn() as conn:
+            if user_id:
+                row = conn.execute(
+                    "SELECT * FROM api_keys WHERE id = ? AND user_id = ?",
+                    (key_id, user_id),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT * FROM api_keys WHERE id = ?",
+                    (key_id,),
+                ).fetchone()
+        return self._public_api_key(row)
+
+    def authenticate_api_key(self, raw_key: str) -> dict[str, Any] | None:
+        if not raw_key or not raw_key.startswith("osr_"):
+            return None
+        key_hash = self._hash_api_key(raw_key.strip())
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM api_keys WHERE key_hash = ?",
+                (key_hash,),
+            ).fetchone()
+        return self._public_api_key(row)
+
+    def increment_api_key_usage(self, key_id: str) -> None:
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        now = _utc_now()
+        with self._conn() as conn:
+            conn.execute(
+                """
+                UPDATE api_keys
+                SET requests_today = CASE WHEN last_used_date = ? THEN requests_today + 1 ELSE 1 END,
+                    last_used_date = ?,
+                    last_used_at = ?
+                WHERE id = ?
+                """,
+                (today, today, now, key_id),
+            )
+
+    def update_api_key(
+        self,
+        key_id: str,
+        user_id: str | None = None,
+        *,
+        name: str | None = None,
+        model: str | None = None,
+        effort: str | None = None,
+        system_prompt: str | None = None,
+        allowed_origins: str | None = None,
+        daily_limit: int | None = None,
+        is_active: bool | None = None,
+    ) -> dict[str, Any] | None:
+        fields: list[str] = []
+        params: list[Any] = []
+        if name is not None:
+            fields.append("name = ?")
+            params.append(name.strip()[:80] or "Website Chatbot")
+        if model is not None:
+            fields.append("model = ?")
+            params.append(model.strip() or "swift")
+        if effort is not None:
+            fields.append("effort = ?")
+            params.append(effort.strip() or "medium")
+        if system_prompt is not None:
+            fields.append("system_prompt = ?")
+            params.append(system_prompt.strip()[:4000])
+        if allowed_origins is not None:
+            fields.append("allowed_origins = ?")
+            params.append(allowed_origins.strip()[:1000] or "*")
+        if daily_limit is not None:
+            fields.append("daily_limit = ?")
+            params.append(max(1, min(100000, int(daily_limit))))
+        if is_active is not None:
+            fields.append("is_active = ?")
+            params.append(1 if is_active else 0)
+        if not fields:
+            return self.get_api_key(key_id, user_id=user_id)
+
+        with self._conn() as conn:
+            if user_id:
+                params.extend([key_id, user_id])
+                conn.execute(
+                    f"UPDATE api_keys SET {', '.join(fields)} WHERE id = ? AND user_id = ?",
+                    params,
+                )
+            else:
+                params.append(key_id)
+                conn.execute(
+                    f"UPDATE api_keys SET {', '.join(fields)} WHERE id = ?",
+                    params,
+                )
+        return self.get_api_key(key_id, user_id=user_id)
+
+    def delete_api_key(self, key_id: str, user_id: str | None = None) -> bool:
+        with self._conn() as conn:
+            if user_id:
+                cur = conn.execute(
+                    "DELETE FROM api_keys WHERE id = ? AND user_id = ?",
+                    (key_id, user_id),
+                )
+            else:
+                cur = conn.execute("DELETE FROM api_keys WHERE id = ?", (key_id,))
+            return cur.rowcount > 0
+
+    def get_or_create_api_conversation(self, api_key_id: str, conversation_id: str | None) -> dict[str, Any]:
+        cid = (conversation_id or "").strip()[:64]
+        now = _utc_now()
+        with self._conn() as conn:
+            if cid:
+                row = conn.execute(
+                    "SELECT * FROM api_conversations WHERE id = ? AND api_key_id = ?",
+                    (cid, api_key_id),
+                ).fetchone()
+                if row:
+                    return dict(row)
+            new_id = cid or uuid.uuid4().hex[:16]
+            conn.execute(
+                """
+                INSERT INTO api_conversations (id, api_key_id, agy_conversation_id, created_at, updated_at)
+                VALUES (?, ?, '', ?, ?)
+                """,
+                (new_id, api_key_id, now, now),
+            )
+            row = conn.execute("SELECT * FROM api_conversations WHERE id = ?", (new_id,)).fetchone()
+            return dict(row)
+
+    def update_api_conversation_agy_id(self, conversation_id: str, agy_conversation_id: str) -> None:
+        now = _utc_now()
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE api_conversations SET agy_conversation_id = ?, updated_at = ? WHERE id = ?",
+                (agy_conversation_id, now, conversation_id),
+            )
 
 
 db = Database(config.db_path)
