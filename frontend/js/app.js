@@ -66,6 +66,8 @@
     attachmentBar: document.getElementById("attachmentBar"),
     fileInput: document.getElementById("fileInput"),
     attachBtn: document.getElementById("attachBtn"),
+    cameraInput: document.getElementById("cameraInput"),
+    cameraBtn: document.getElementById("cameraBtn"),
     promptInput: document.getElementById("promptInput"),
     sendBtn: document.getElementById("sendBtn"),
     stopBtn: document.getElementById("stopBtn"),
@@ -1764,6 +1766,19 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
   el.attachBtn.addEventListener("click", () => {
     el.fileInput.click();
   });
+
+  if (el.cameraBtn && el.cameraInput) {
+    el.cameraBtn.addEventListener("click", () => {
+      el.cameraInput.click();
+    });
+    el.cameraInput.addEventListener("change", async () => {
+      const files = Array.from(el.cameraInput.files || []);
+      el.cameraInput.value = "";
+      for (const f of files) {
+        await uploadSingleFile(f);
+      }
+    });
+  }
 
   el.fileInput.addEventListener("change", async () => {
     const files = Array.from(el.fileInput.files || []);
