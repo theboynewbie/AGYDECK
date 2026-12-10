@@ -1859,13 +1859,6 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
   }
 
   el.promptInput.addEventListener("input", autoResizeTextarea);
-  el.promptInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      el.chatForm.requestSubmit();
-    }
-  });
-
   el.chatForm.addEventListener("submit", (e) => {
     e.preventDefault();
     sendPrompt(el.promptInput.value);
