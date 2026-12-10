@@ -1438,19 +1438,18 @@ async def public_v1_chat(
                 skip_permissions=False,
                 timeout_seconds=timeout_s,
             ):
-                ev_name = ev["event"]
-                data = ev["data"]
-                if ev_name == "token":
-                    reply_parts.append(data.get("text") or "")
-                elif ev_name == "error":
-                    error_msg = str(data.get("error") or "Gagal memproses pesan.")
-                elif ev_name == "done":
-                    if data.get("agy_conversation_id"):
-                        db.update_api_conversation_agy_id(conv["id"], str(data["agy_conversation_id"]))
-                    if data.get("content"):
-                        reply_parts = [str(data["content"])]
-                    usage = data.get("usage") or {}
-                    duration_s = float(data.get("duration_seconds") or 0.0)
+                ev_type = ev.get("type")
+                if ev_type == "token":
+                    reply_parts.append(ev.get("text") or "")
+                elif ev_type == "error":
+                    error_msg = str(ev.get("error") or "Gagal memproses pesan.")
+                elif ev_type == "done":
+                    if ev.get("agy_conversation_id"):
+                        db.update_api_conversation_agy_id(conv["id"], str(ev["agy_conversation_id"]))
+                    if ev.get("content"):
+                        reply_parts = [str(ev["content"])]
+                    usage = ev.get("usage") or {}
+                    duration_s = float(ev.get("duration_seconds") or 0.0)
 
     cors_headers = {
         "Access-Control-Allow-Origin": cors_origin,
@@ -1501,25 +1500,24 @@ async def public_v1_chat_stream(
                     skip_permissions=False,
                     timeout_seconds=timeout_s,
                 ):
-                    ev_name = ev["event"]
-                    data = ev["data"]
-                    if ev_name == "token":
-                        yield _sse("token", {"text": data.get("text") or ""})
-                    elif ev_name == "error":
-                        yield _sse("error", {"error": data.get("error") or "Error"})
-                    elif ev_name == "done":
-                        if data.get("agy_conversation_id"):
-                            db.update_api_conversation_agy_id(conv["id"], str(data["agy_conversation_id"]))
+                    ev_type = ev.get("type")
+                    if ev_type == "token":
+                        yield _sse("token", {"text": ev.get("text") or ""})
+                    elif ev_type == "error":
+                        yield _sse("error", {"error": ev.get("error") or "Error"})
+                    elif ev_type == "done":
+                        if ev.get("agy_conversation_id"):
+                            db.update_api_conversation_agy_id(conv["id"], str(ev["agy_conversation_id"]))
                         yield _sse(
                             "done",
                             {
                                 "conversation_id": conv["id"],
                                 "reply": mask_output_text(
-                                    str(data.get("content") or ""),
+                                    str(ev.get("content") or ""),
                                     active_model_id=key_rec.get("model"),
                                 ),
-                                "usage": data.get("usage") or {},
-                                "duration_seconds": data.get("duration_seconds") or 0,
+                                "usage": ev.get("usage") or {},
+                                "duration_seconds": ev.get("duration_seconds") or 0,
                             },
                         )
 
