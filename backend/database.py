@@ -818,7 +818,7 @@ class Database:
                     key_hash,
                     (model or "swift").strip(),
                     (effort or "medium").strip(),
-                    (system_prompt or "").strip()[:4000],
+                    (system_prompt or "").strip()[:50000],
                     (allowed_origins or "*").strip()[:1000] or "*",
                     max(1, min(100000, int(daily_limit))),
                     now,
@@ -906,7 +906,7 @@ class Database:
             params.append(effort.strip() or "medium")
         if system_prompt is not None:
             fields.append("system_prompt = ?")
-            params.append(system_prompt.strip()[:4000])
+            params.append(system_prompt.strip()[:50000])
         if allowed_origins is not None:
             fields.append("allowed_origins = ?")
             params.append(allowed_origins.strip()[:1000] or "*")

@@ -1277,7 +1277,7 @@ class ApiKeyCreateRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
     model: str = Field(default="swift", max_length=32)
     effort: str = Field(default="medium", max_length=16)
-    system_prompt: str = Field(default="", max_length=4000)
+    system_prompt: str = Field(default="", max_length=50000)
     allowed_origins: str = Field(default="*", max_length=1000)
     daily_limit: int = Field(default=200, ge=1, le=100000)
 
@@ -1286,7 +1286,7 @@ class ApiKeyUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=80)
     model: str | None = Field(default=None, max_length=32)
     effort: str | None = Field(default=None, max_length=16)
-    system_prompt: str | None = Field(default=None, max_length=4000)
+    system_prompt: str | None = Field(default=None, max_length=50000)
     allowed_origins: str | None = Field(default=None, max_length=1000)
     daily_limit: int | None = Field(default=None, ge=1, le=100000)
     is_active: bool | None = None
