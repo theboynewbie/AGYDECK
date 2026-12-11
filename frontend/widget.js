@@ -8,7 +8,7 @@
   const baseUrl = new URL(scriptEl.src).origin;
   const title = scriptEl.getAttribute("data-title") || "Asisten OSIRIS";
   const accent = scriptEl.getAttribute("data-color") || "#00a884";
-  const greeting = scriptEl.getAttribute("data-greeting") || "Halo! Ada yang bisa saya bantu?";
+  const greeting = scriptEl.getAttribute("data-greeting") || "Halo! Selamat datang di layanan asisten kami. Ada yang bisa kami bantu hari ini?";
 
   const host = document.createElement("div");
   host.id = "osiris-chatbot-widget";
