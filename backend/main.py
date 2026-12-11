@@ -1395,6 +1395,29 @@ def _auth_public_api_key(
     return key_rec, cors_origin
 
 
+def _clean_chatbot_reply(text: str) -> str:
+    """Clean raw Markdown headings/dividers so replies look tidy in compact chat widgets."""
+    if not text:
+        return text
+    lines: list[str] = []
+    for raw_ln in text.splitlines():
+        stripped = raw_ln.strip()
+        if stripped in {"---", "***", "___"}:
+            continue
+        if stripped.startswith("#"):
+            heading = stripped.lstrip("#").strip()
+            if heading:
+                if not (heading.startswith("**") and heading.endswith("**")):
+                    heading = f"**{heading}**"
+                lines.append(heading)
+            continue
+        lines.append(raw_ln)
+    cleaned = "\n".join(lines)
+    while "\n\n\n" in cleaned:
+        cleaned = cleaned.replace("\n\n\n", "\n\n")
+    return cleaned.strip()
+
+
 async def _prepare_public_chat(
     key_rec: dict[str, Any],
     body: PublicChatRequest,
@@ -1408,7 +1431,15 @@ async def _prepare_public_chat(
 
     conv = db.get_or_create_api_conversation(key_rec["id"], body.conversation_id)
     custom_sys = str(key_rec.get("system_prompt") or "").strip()
-    composed = f"[Chatbot Persona Instruction: {custom_sys}]\n\n{prompt_text}" if custom_sys else prompt_text
+    fmt_rule = (
+        "[Chatbot Formatting Rule: Format your response cleanly for a compact website chat widget. "
+        "NEVER use Markdown headings (#, ##, ###), horizontal dividers (---, ***), or Markdown tables (|---|---|). "
+        "Use **bold** for short section titles, clean bullet points (• or -), numbered steps (1., 2., 3.), and concise paragraphs.]"
+    )
+    if custom_sys:
+        composed = f"{fmt_rule}\n\n[Chatbot Persona Instruction: {custom_sys}]\n\n{prompt_text}"
+    else:
+        composed = f"{fmt_rule}\n\n{prompt_text}"
 
     urls = extract_urls(prompt_text, limit=2)
     if urls:
@@ -1486,7 +1517,9 @@ async def public_v1_chat(
     if error_msg:
         return JSONResponse(status_code=502, content={"ok": False, "error": error_msg}, headers=cors_headers)
 
-    reply_text = mask_output_text("".join(reply_parts).strip(), active_model_id=key_rec.get("model"))
+    reply_text = _clean_chatbot_reply(
+        mask_output_text("".join(reply_parts).strip(), active_model_id=key_rec.get("model"))
+    )
     return JSONResponse(
         content={
             "ok": True,
@@ -1540,9 +1573,11 @@ async def public_v1_chat_stream(
                             "done",
                             {
                                 "conversation_id": conv["id"],
-                                "reply": mask_output_text(
-                                    str(ev.get("content") or ""),
-                                    active_model_id=key_rec.get("model"),
+                                "reply": _clean_chatbot_reply(
+                                    mask_output_text(
+                                        str(ev.get("content") or ""),
+                                        active_model_id=key_rec.get("model"),
+                                    )
                                 ),
                                 "usage": ev.get("usage") or {},
                                 "duration_seconds": ev.get("duration_seconds") or 0,

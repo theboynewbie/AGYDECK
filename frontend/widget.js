@@ -64,10 +64,25 @@
   const input = shadow.getElementById("input");
   const sendBtn = shadow.getElementById("sendBtn");
 
+  function formatSafeText(text) {
+    const escaped = String(text || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+    return escaped
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer" style="color:#0284c7;text-decoration:underline;">$1</a>');
+  }
+
   function addMsg(text, who) {
     const div = document.createElement("div");
     div.className = `msg ${who}`;
-    div.textContent = text;
+    if (who === "bot") {
+      div.innerHTML = formatSafeText(text);
+    } else {
+      div.textContent = text;
+    }
     msgs.appendChild(div);
     msgs.scrollTop = msgs.scrollHeight;
     return div;
@@ -109,7 +124,7 @@
         conversationId = data.conversation_id;
         sessionStorage.setItem(storageKey, conversationId);
       }
-      botBubble.textContent = data.reply || "-";
+      botBubble.innerHTML = formatSafeText(data.reply || "-");
     } catch (err) {
       botBubble.textContent = `Maaf: ${err.message || "Terjadi kesalahan."}`;
     } finally {
