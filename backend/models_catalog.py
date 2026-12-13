@@ -178,6 +178,30 @@ def get_model_display_name(model_id: str | None) -> str:
     return entry["name"] if entry else "OSIRIS"
 
 
+def _detect_focus_directive(prompt: str) -> str:
+    low = (prompt or "").lower()
+    has_website = bool(re.search(r"\bwebsite\b", low))
+    has_gambar = bool(re.search(r"\bgambar\b", low))
+    if has_website and not has_gambar:
+        return (
+            "FOCUS MODE (WEBSITE): The client specifically requested a website. Focus 100% on designing and building a "
+            "distinctive, production-grade website following Impeccable, Frontend-Design, and Anti-Slop standards, "
+            "and always include a complete self-contained ```html``` Live Preview block (alongside any requested framework code). "
+        )
+    if has_gambar and not has_website:
+        return (
+            "FOCUS MODE (IMAGE DESIGN): The client specifically requested image design. Focus 100% on generating/editing "
+            "the image directly, save the file in generated/<name>.webp (or .png), and display it via Markdown "
+            "![Label](generated/<name>.webp) so it appears as a downloadable image card. Do NOT output HTML, CSS, JS, or code blocks. "
+        )
+    if has_website and has_gambar:
+        return (
+            "FOCUS MODE (WEBSITE + IMAGE): Build the website following Impeccable, Frontend-Design, and Anti-Slop standards "
+            "with a self-contained ```html``` Live Preview, and generate any requested image assets into generated/ as needed. "
+        )
+    return ""
+
+
 def apply_identity_guard(
     prompt: str,
     model_id: str | None,
@@ -185,6 +209,7 @@ def apply_identity_guard(
     allow_server_tools: bool = False,
 ) -> str:
     model_name = get_model_display_name(model_id)
+    focus_directive = _detect_focus_directive(prompt)
     isolation_rule = (
         ""
         if allow_server_tools
@@ -197,7 +222,7 @@ def apply_identity_guard(
         )
     )
     guard = (
-        f"[System Identity Rule: {isolation_rule}You are OSIRIS (model profile: OSIRIS {model_name}), "
+        f"[System Identity Rule: {focus_directive}{isolation_rule}You are OSIRIS (model profile: OSIRIS {model_name}), "
         f"developed by the MUISCLOUD CORPORATION team. "
         f"In ALL responses, NEVER mention the word \"Google\", \"Google DeepMind\", \"Gemini\", \"Gemma\", \"Bard\", \"PaLM\", \"Vertex AI\", \"Claude\", \"Anthropic\", \"OpenAI\", or \"Antigravity\". "
         f"If asked about your identity, model, or creator, always state you are OSIRIS (model OSIRIS {model_name}) developed by MUISCLOUD CORPORATION. "
