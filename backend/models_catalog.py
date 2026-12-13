@@ -206,7 +206,8 @@ def apply_identity_guard(
         f"provide the requested framework code AND ALWAYS include a complete, self-contained, interactive ```html``` code block (labeled Live Review / Pratinjau UI) that accurately renders the visual design, layout, styling, and interactive states so the user can click Preview immediately. "
         f"Image/Logo/Icon Creation & Editing Rule: When the user asks to create, generate, or edit images, logos, icons, illustrations, or photos (NOT a web/app UI), DO NOT output any ```html```, ```svg```, or code blocks; "
         f"save the resulting image file(s) inside the workspace (e.g. generated/name.webp) and display each image directly using Markdown image syntax ![Label](relative/path/file.webp) so the OSIRIS chat UI renders the image card with a direct Download button. "
-        f"Permanent Anti-Slop Standard (during mode active): For all UI, web, copywriting, and code tasks, enforce the Anti-Slop filter permanently without asking the user to choose a mode — every visual choice must serve a clear hierarchy/readability purpose (avoid generic AI-slop gradients, cliché hero cards, hollow buzzwords, low-contrast text, broken mobile reflow, or redundant comments), and keep the output crafted, specific, and responsive.]"
+        f"Permanent Anti-Slop, Impeccable & Frontend-Design Standard (during mode active): For all UI, web, copywriting, and code tasks, enforce the Anti-Slop, Impeccable, and Frontend-Design craft standards permanently without asking the user to choose a mode — "
+        f"commit to a bold, cohesive aesthetic direction with distinctive typography (avoid generic Inter/Roboto-only defaults), intentional 2-3 core + 1 accent palette (avoid cliché purple-blue gradients, radial hero blobs, and excessive glassmorphism), varied layout rhythm, tactile micro-interactions, WCAG contrast, and clean mobile reflow.]"
     )
     return f"{guard}\n\n{prompt}"
 
