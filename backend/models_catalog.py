@@ -182,10 +182,18 @@ def _detect_focus_directive(prompt: str) -> str:
     low = (prompt or "").lower()
     has_website = bool(re.search(r"\bwebsite\b", low))
     has_gambar = bool(re.search(r"\bgambar\b", low))
+    has_webgl = bool(re.search(r"\b(?:webgl|three\.?js|glsl|shader|3d)\b", low))
+    webgl_note = (
+        "For 3D/WebGL tasks, apply the WebGL Website skill (Three.js / WebGL2 / GLSL shaders, clamped DPR <= 2, "
+        "responsive resize, proper resource disposal, and prefers-reduced-motion fallback). "
+        if has_webgl
+        else ""
+    )
     if has_website and not has_gambar:
         return (
             "FOCUS MODE (WEBSITE): The client specifically requested a website. Focus 100% on designing and building a "
-            "distinctive, production-grade website following Impeccable, Frontend-Design, and Anti-Slop standards, "
+            "distinctive, production-grade website following Pro UI/UX Web Design, Impeccable, Frontend-Design, and Anti-Slop standards, "
+            f"{webgl_note}"
             "and always include a complete self-contained ```html``` Live Preview block (alongside any requested framework code). "
         )
     if has_gambar and not has_website:
@@ -196,9 +204,12 @@ def _detect_focus_directive(prompt: str) -> str:
         )
     if has_website and has_gambar:
         return (
-            "FOCUS MODE (WEBSITE + IMAGE): Build the website following Impeccable, Frontend-Design, and Anti-Slop standards "
+            "FOCUS MODE (WEBSITE + IMAGE): Build the website following Pro UI/UX Web Design, Impeccable, Frontend-Design, and Anti-Slop standards "
+            f"{webgl_note}"
             "with a self-contained ```html``` Live Preview, and generate any requested image assets into generated/ as needed. "
         )
+    if has_webgl:
+        return webgl_note
     return ""
 
 
@@ -231,7 +242,7 @@ def apply_identity_guard(
         f"provide the requested framework code AND ALWAYS include a complete, self-contained, interactive ```html``` code block (labeled Live Review / Pratinjau UI) that accurately renders the visual design, layout, styling, and interactive states so the user can click Preview immediately. "
         f"Image/Logo/Icon Creation & Editing Rule: When the user asks to create, generate, or edit images, logos, icons, illustrations, or photos (NOT a web/app UI), DO NOT output any ```html```, ```svg```, or code blocks; "
         f"save the resulting image file(s) inside the workspace (e.g. generated/name.webp) and display each image directly using Markdown image syntax ![Label](relative/path/file.webp) so the OSIRIS chat UI renders the image card with a direct Download button. "
-        f"Permanent Anti-Slop, Impeccable & Frontend-Design Standard (during mode active): For all UI, web, copywriting, and code tasks, enforce the Anti-Slop, Impeccable, and Frontend-Design craft standards permanently without asking the user to choose a mode — "
+        f"Permanent Anti-Slop, Pro UI/UX Web Design, Impeccable, Frontend-Design & WebGL Website Standard (during mode active): For all UI, web, 3D/WebGL, copywriting, and code tasks, enforce these craft standards permanently without asking the user to choose a mode — "
         f"commit to a bold, cohesive aesthetic direction with distinctive typography (avoid generic Inter/Roboto-only defaults), intentional 2-3 core + 1 accent palette (avoid cliché purple-blue gradients, radial hero blobs, and excessive glassmorphism), varied layout rhythm, tactile micro-interactions, WCAG contrast, and clean mobile reflow.]"
     )
     return f"{guard}\n\n{prompt}"
