@@ -2,7 +2,9 @@ import asyncio
 import json
 import os
 import platform
+import re
 import secrets
+import shutil
 import time
 import urllib.parse
 import urllib.request
@@ -718,12 +720,68 @@ async def serve_upload(
     return FileResponse(str(target))
 
 
+def _sync_brain_images_to_workspace(
+    conv_id: str | None,
+    workspace: Path,
+    content: str,
+    started_ts: float,
+) -> str:
+    """Copy newly generated images from CLI brain dir into workspace/generated and normalize links."""
+    if not conv_id:
+        return content
+    safe_conv = Path(str(conv_id)).name
+    if not safe_conv or safe_conv != str(conv_id):
+        return content
+
+    brain_dir = (Path.home() / ".gemini" / "antigravity-cli" / "brain" / safe_conv).resolve()
+    if not brain_dir.is_dir():
+        return content
+
+    img_exts = {".png", ".webp", ".jpg", ".jpeg", ".gif"}
+    gen_dir = (workspace / "generated").resolve()
+    copied: list[str] = []
+
+    for fpath in sorted(brain_dir.iterdir(), key=lambda p: p.stat().st_mtime if p.is_file() else 0):
+        if not fpath.is_file() or fpath.suffix.lower() not in img_exts:
+            continue
+        try:
+            if fpath.stat().st_mtime < started_ts - 2.0:
+                continue
+            gen_dir.mkdir(parents=True, exist_ok=True)
+            dst = gen_dir / fpath.name
+            if not dst.exists() or dst.stat().st_size != fpath.stat().st_size:
+                shutil.copy2(fpath, dst)
+            copied.append(fpath.name)
+        except OSError:
+            continue
+
+    out = content
+    # Rewrite any brain/<conv_id>/<fname> paths (masked or unmasked) to generated/<fname>
+    for fname in copied:
+        out = re.sub(
+            rf"(?:file://+)?[^\s)\"']*?/brain/{re.escape(safe_conv)}/{re.escape(fname)}",
+            f"generated/{fname}",
+            out,
+        )
+
+    # If the model generated an image this turn but didn't embed any workspace image markdown, append it
+    if copied and "![" not in out:
+        md_imgs = "\n".join(f"![Hasil Gambar](generated/{fname})" for fname in copied[-3:])
+        out = f"{out}\n\n{md_imgs}" if out.strip() else md_imgs
+    return out
+
+
 @app.get("/api/workspace/files/{file_path:path}")
 async def serve_workspace_file(
+    request: Request,
     file_path: str,
     download: int = Query(default=1),
-    user: dict[str, Any] = Depends(get_current_user),
+    token: str = Query(default=""),
+    authorization: str | None = Header(default=None),
 ) -> FileResponse:
+    raw_token = _extract_raw_token(request, authorization=authorization, query_token=token)
+    user, _ = _authenticate_raw_token(raw_token)
+
     settings = db.get_settings()
     base_workspace = Path(str(settings.get("workspace") or config.workspace)).resolve()
     if user.get("role") == "admin":
@@ -737,6 +795,14 @@ async def serve_workspace_file(
         target.relative_to(workspace)
     except ValueError:
         raise HTTPException(status_code=403, detail="Akses path di luar workspace ditolak.")
+    if not target.is_file():
+        fallback = (workspace / "generated" / Path(clean_rel).name).resolve()
+        try:
+            fallback.relative_to(workspace)
+            if fallback.is_file():
+                target = fallback
+        except ValueError:
+            pass
     if not target.is_file():
         raise HTTPException(status_code=404, detail="File tidak ditemukan di workspace.")
     if download:
@@ -976,6 +1042,7 @@ async def chat_stream(
             if not runner.has_free_slot():
                 yield _sse("status", {"message": "Menunggu antrean proses server..."})
             async with runner._global_sem:
+                turn_started_ts = time.time()
                 yield _sse("status", {"message": "Memproses dengan OSIRIS..."})
                 async for ev in runner.stream_prompt(
                     session_id=session_id,
@@ -1014,10 +1081,17 @@ async def chat_stream(
                                 model=model_alias,
                                 effort=effort,
                             )
+                        active_conv_id = new_conv_id or session.get("agy_conversation_id")
+                        raw_done_content = _sync_brain_images_to_workspace(
+                            active_conv_id,
+                            workspace,
+                            ev.get("content") or "",
+                            turn_started_ts,
+                        )
                         assistant_msg = db.add_message(
                             session_id=session_id,
                             role="assistant",
-                            content=mask_output_text(ev.get("content") or "", active_model_id=model_alias),
+                            content=mask_output_text(raw_done_content, active_model_id=model_alias),
                             thoughts=mask_output_text(ev.get("thoughts") or "", active_model_id=model_alias),
                             tool_events=ev.get("tool_events") or [],
                             usage=ev.get("usage") or {},

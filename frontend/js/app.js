@@ -495,10 +495,15 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
     return relPath.replace(/^users\/[^/]+\//, "").replace(/^\/+/, "");
   }
 
-  function _createWorkspaceImageCard(relPath, altText) {
+  function _workspaceFileUrl(relPath, download) {
     const cleanPath = encodeURI(relPath);
-    const viewUrl = `/api/workspace/files/${cleanPath}?download=0`;
-    const dlUrl = `/api/workspace/files/${cleanPath}?download=1`;
+    const tok = state.token ? `&token=${encodeURIComponent(state.token)}` : "";
+    return `/api/workspace/files/${cleanPath}?download=${download ? 1 : 0}${tok}`;
+  }
+
+  function _createWorkspaceImageCard(relPath, altText) {
+    const viewUrl = _workspaceFileUrl(relPath, false);
+    const dlUrl = _workspaceFileUrl(relPath, true);
     const fileName = relPath.split("/").pop() || "gambar";
 
     const card = document.createElement("div");
@@ -514,6 +519,16 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
     img.alt = altText || fileName;
     img.loading = "lazy";
     img.className = "wa-img-preview";
+    img.addEventListener("error", () => {
+      if (img.dataset.retried) {
+        previewBox.textContent = "Pratinjau tidak tersedia (klik Unduh)";
+        previewBox.style.fontSize = "12px";
+        previewBox.style.color = "var(--text-muted)";
+        return;
+      }
+      img.dataset.retried = "1";
+      img.src = `${viewUrl}&_r=${Date.now()}`;
+    });
     previewBox.append(img);
 
     const foot = document.createElement("div");
@@ -555,7 +570,7 @@ ${extraJs ? `<script>${extraJs}<\/script>` : ""}
         a.replaceWith(card);
         return;
       }
-      a.setAttribute("href", `/api/workspace/files/${encodeURI(relPath)}?download=1`);
+      a.setAttribute("href", _workspaceFileUrl(relPath, true));
       a.setAttribute("download", relPath.split("/").pop() || "");
       a.removeAttribute("target");
     });
