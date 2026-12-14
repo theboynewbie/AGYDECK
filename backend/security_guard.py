@@ -46,6 +46,7 @@ _SECRET_OUTPUT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bosr_[A-Za-z0-9_-]{20,}\b"), "[REDACTED_API_KEY]"),
     (re.compile(r"\bAIza[0-9A-Za-z_-]{25,}\b"), "[REDACTED_API_KEY]"),
     (re.compile(r"\bpbkdf2_sha256\$[A-Za-z0-9+/=$]{20,}\b"), "[REDACTED_HASH]"),
+    (re.compile(r"/home/agyuser(?:/[^\s)`\"'<>]*)?"), "workspace OSIRIS"),
 ]
 
 
